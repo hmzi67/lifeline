@@ -19,6 +19,7 @@ import {
 import { BATCH_STATUS, DIET_GOALS, DIET_TYPES, EXERCISE_LEVELS, FOCUS_AREAS, LIMITS } from '../services/aiGenerator/constants.js';
 import type { ReviewData } from '../services/aiGenerator/constants.js';
 import { aiSettings, isOpenAiConfigured } from '../services/aiGenerator/openai.js';
+import { regenerateMeal } from '../services/aiGenerator/regenerateMeal.js';
 
 /** Admin API for the AI plan generator: start batches, follow them, publish or discard drafts. */
 const router = Router();
@@ -136,6 +137,7 @@ const planPreview = async (batchId: string, kind: string, planId: string) => {
       kind: 'diet' as const,
       ...rest,
       nutritionSources: review.nutritionSources ?? [],
+      openProblems: review.openProblems ?? [],
       days: dietPlanDays.map((day) => ({
         dayNumber: day.dayNumber,
         meals: day.dietPlanMeals.map(({ mealType, ...meal }) => ({ ...meal, mealType: mealType?.name ?? '' })),
@@ -286,6 +288,22 @@ router.post('/batches/:id/jobs/:jobId/revise', async (req: Request<{ id: string;
   }
   try {
     res.json({ success: true, data: await reviseJob(req.params.id, req.params.jobId, parsed.data.ideas, parsed.data.raiseCapByUsd) });
+  } catch (error) {
+    if (!(error instanceof RetryJobError)) throw error;
+    res.status(error.httpStatus).json({ success: false, message: error.message, code: error.code });
+  }
+});
+
+// POST /api/admin/ai-generator/batches/:id/plans/:planId/meals/:mealId/regenerate - Replace one meal of a draft diet plan
+const regenerateSchema = z.object({ note: z.string().trim().max(500).optional() });
+router.post('/batches/:id/plans/:planId/meals/:mealId/regenerate', async (req: Request<{ id: string; planId: string; mealId: string }>, res: Response) => {
+  const parsed = regenerateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ success: false, message: firstIssue(parsed.error) });
+    return;
+  }
+  try {
+    res.json({ success: true, data: await regenerateMeal(req.params.id, req.params.planId, req.params.mealId, parsed.data.note) });
   } catch (error) {
     if (!(error instanceof RetryJobError)) throw error;
     res.status(error.httpStatus).json({ success: false, message: error.message, code: error.code });

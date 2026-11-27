@@ -174,16 +174,51 @@ const FISH = ['fish', 'salmon', 'tuna', 'cod', 'shrimp', 'prawn', 'sardine', 'ma
 const ANIMAL = ['egg', 'milk', 'cheese', 'yogurt', 'yoghurt', 'butter', 'cream', 'honey', 'whey', 'ghee', 'paneer'];
 const GRAINS_AND_LEGUMES = ['rice', 'wheat', 'bread', 'pasta', 'oat', 'barley', 'bean', 'lentil', 'chickpea', 'pea', 'peanut', 'soy', 'tofu', 'corn', 'quinoa'];
 
-/** What to change when portions alone couldn't bring a macro into range. */
-const MACRO_HINTS: Record<Macro, { low: string; high: string }> = {
-  protein: { low: 'swap a bread- or rice-heavy meal for a protein dish (chicken, mutton, fish, eggs, dal, chana, dahi or paneer)', high: 'add a portion of bread, rice, fruit or vegetables' },
-  carbs: { low: 'add bread, rice, fruit or lentils to a meal', high: 'use less bread, rice and sweets, and more vegetables, meat, eggs or dal' },
-  fat: { low: 'add a little oil, nuts or full-fat dahi', high: 'use less oil, ghee and fried food' },
+/**
+ * What to change when portions alone couldn't bring a macro into range. Only foods the diet type
+ * allows: a vegetarian plan was told to add chicken, which the next save then rejected.
+ */
+const macroHints = (type: string): Record<Macro, { low: string; high: string }> => {
+  const vegan = type.startsWith('vegan');
+  const vegetarian = type === 'vegetarian';
+  const paleo = type === 'paleo';
+  const keto = type === 'keto';
+  const proteinDishes = vegan
+    ? 'dal, chana, lobia, rajma, soy or tofu'
+    : vegetarian
+      ? 'eggs, dal, chana, lobia, dahi or paneer'
+      : type === 'pescatarian'
+        ? 'fish, eggs, dal, chana, dahi or paneer'
+        : paleo
+          ? 'chicken, mutton, fish or eggs'
+          : keto
+            ? 'chicken, mutton, fish, eggs or paneer'
+            : 'chicken, mutton, fish, eggs, dal, chana, dahi or paneer';
+  const lowCarbFoods = vegan ? 'vegetables, dal or tofu' : vegetarian ? 'vegetables, eggs, paneer or dal' : type === 'pescatarian' ? 'vegetables, fish, eggs or dal' : paleo ? 'vegetables, meat or eggs' : 'vegetables, meat, eggs or dal';
+  // Keto and paleo have no bread or rice to fall back on.
+  const carbFoods = paleo ? 'fruit, sweet potato or other root vegetables' : 'bread, rice, fruit or lentils';
+  return {
+    protein: {
+      low: `swap a ${keto || paleo ? 'low-protein' : 'bread- or rice-heavy'} meal for a protein dish (${proteinDishes})`,
+      high: keto ? 'use smaller meat portions with more ghee, nuts or avocado' : paleo ? 'add fruit, vegetables or nuts' : 'add a portion of bread, rice, fruit or vegetables',
+    },
+    carbs: { low: `add ${carbFoods} to a meal`, high: `use less ${paleo ? 'fruit and sweet foods' : 'bread, rice and sweets'}, and more ${lowCarbFoods}` },
+    fat: { low: vegan ? 'add a little oil, nuts or seeds' : paleo ? 'add a little oil, nuts or avocado' : 'add a little oil, nuts or full-fat dahi', high: 'use less oil, ghee and fried food' },
+  };
 };
+
+/**
+ * Plant foods whose names hold an animal word. Without this a vegan plan with eggplant, coconut
+ * milk or peanut butter failed every save, and nothing the model changed could fix it.
+ */
+const PLANT_LOOKALIKES =
+  /\b(egg\s?plants?|butternut|butter\s?beans?|(peanut|almond|cashew|nut|seed|sunflower|cocoa|shea) butter|(coconut|soy|soya|almond|oat|rice|cashew|plant|nut) (milk|cream|yogurt|yoghurt|cheese|butter)|cream of tartar|vegan \w+|beefsteak tomato(es)?)\b/gi;
+const withoutLookalikes = (text: string) => text.replace(PLANT_LOOKALIKES, ' ');
 
 const hasWord = (text: string, words: string[]) => words.some((word) => new RegExp(`\\b${word}`, 'i').test(text));
 
-export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes: string[]): CheckResult => {
+/** `someDays`: only these days are being checked (one meal was made again), so the day count is not. */
+export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes: string[], options: { someDays?: boolean } = {}): CheckResult => {
   const errors: string[] = [];
   const warnings: string[] = [];
   const target = spec.caloriesPerDay ?? defaultCalories(spec.goal);
@@ -191,7 +226,7 @@ export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes
 
   const dayNumbers = days.map((d) => d.dayNumber).sort((a, b) => a - b);
   const expected = Array.from({ length: spec.days }, (_, i) => i + 1);
-  if (dayNumbers.join() !== expected.join()) errors.push(`The plan must have exactly days ${expected.join(', ')} (got ${dayNumbers.join(', ') || 'none'}).`);
+  if (!options.someDays && dayNumbers.join() !== expected.join()) errors.push(`The plan must have exactly days ${expected.join(', ')} (got ${dayNumbers.join(', ') || 'none'}).`);
 
   for (const day of days) {
     const label = `Day ${day.dayNumber}`;
@@ -214,7 +249,7 @@ export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes
         if (item.grams > max) errors.push(`${where}: ${Math.round(item.grams)} g of "${item.name}" is too much for one meal (at most ${max} g). Add another dish or a snack instead of making one food bigger.`);
       }
 
-      const text = meal.ingredients.join(' ');
+      const text = withoutLookalikes(meal.ingredients.join(' , '));
       if (type.startsWith('vegan') && (hasWord(text, MEAT) || hasWord(text, FISH) || hasWord(text, ANIMAL))) errors.push(`${where}: a vegan plan can't use meat, fish, eggs, dairy or honey.`);
       if (type === 'vegetarian' && (hasWord(text, MEAT) || hasWord(text, FISH))) errors.push(`${where}: a vegetarian plan can't use meat or fish.`);
       if (type === 'pescatarian' && hasWord(text, MEAT)) errors.push(`${where}: a pescatarian plan can't use meat (fish is fine).`);
@@ -227,7 +262,12 @@ export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes
     }
 
     if (day.meals.length) {
-      if (Math.abs(kcal - target) > target * 0.1) errors.push(`${label}: ${Math.round(kcal)} kcal; must be within 10% of ${target} kcal. Adjust portions (grams).`);
+      // Our code already scaled the portions as far as it may, so "adjust the grams" would send the model in circles.
+      if (Math.abs(kcal - target) > target * 0.1) {
+        errors.push(
+          `${label}: ${Math.round(kcal)} kcal; must be within 10% of ${target} kcal. Our code already changed the portions as far as it may, so ${kcal < target ? 'add a dish or a snack' : 'remove a dish or swap one for a lighter dish'}.`,
+        );
+      }
       // Our code already moved the portions toward these on save; what is left needs other dishes.
       for (const problem of macroProblems({ kcal, protein, carbs, fat }, macroTargets(spec.goal, spec.dietType))) {
         const [low, high] = problem.range;
@@ -237,7 +277,7 @@ export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes
           continue;
         }
         errors.push(
-          `${label}: ${problem.macro} is ${Math.round(problem.percent)}% of calories; this plan needs ${low}-${high}%. Changing portions can't fix this day, so change a dish: ${MACRO_HINTS[problem.macro][tooLow ? 'low' : 'high']}.`,
+          `${label}: ${problem.macro} is ${Math.round(problem.percent)}% of calories; this plan needs ${low}-${high}%. Changing portions can't fix this day, so change a dish: ${macroHints(type)[problem.macro][tooLow ? 'low' : 'high']}.`,
         );
       }
     }

@@ -1,5 +1,5 @@
 import type { CheckResult, ExercisePlanDraft, KnownExercise } from './validate.js';
-import type { DietPlanDraft } from './dietTools.js';
+import type { ComputedDay, DietPlanDraft } from './dietTools.js';
 import type { JobContext } from './worker.js';
 import type { ExerciseTags, NutritionSource, PendingMedia } from './constants.js';
 
@@ -25,6 +25,8 @@ export type AgentState = {
   /** Which USDA food each ingredient of the saved diet plan was matched to. */
   nutritionSources?: NutritionSource[];
   mealTypes?: { id: string; name: string }[];
+  /** The latest diet plan that failed the checks, kept so it can still be saved if none passes. */
+  rejectedDiet?: { plan: DietPlanDraft; days: ComputedDay[]; errors: string[] };
   /** Daily totals of the last saved diet plan, for the critic. */
   dietTotals?: { dayNumber: number; kcal: number; protein: number; carbs: number; fat: number }[];
 };

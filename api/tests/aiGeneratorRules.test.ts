@@ -156,6 +156,37 @@ describe('diet plan checks', () => {
     expect(keto).toMatch(/keto needs 50 g or less/);
   });
 
+  it('does not mistake plant foods for animal ones', () => {
+    const veganSpec = { ...dietSpec, dietType: 'Vegan (Plant diet)' };
+    const plants = [{ dayNumber: 1, meals: [meal('Baingan bharta', 900, { ingredients: ['eggplant', 'coconut milk', 'onion'] }), meal('Toast', 900, { mealType: 'Lunch', ingredients: ['bread', 'peanut butter', 'butternut squash'] })] }];
+    expect(checkDietPlan(veganSpec, plants, ['Breakfast', 'Lunch']).errors.join('\n')).not.toMatch(/vegan plan can't use/);
+    const animal = [{ dayNumber: 1, meals: [meal('Baingan', 900, { ingredients: ['eggplant', 'egg, boiled'] }), meal('Toast', 900, { mealType: 'Lunch', ingredients: ['bread', 'butter'] })] }];
+    expect(checkDietPlan(veganSpec, animal, ['Breakfast', 'Lunch']).errors.filter((e) => /vegan plan can't use/.test(e))).toHaveLength(2);
+  });
+
+  it('checks a single day when one meal was made again', () => {
+    const days = [{ dayNumber: 5, meals: [meal('Oats', 900), meal('Rice bowl', 900, { mealType: 'Lunch' })] }];
+    expect(checkDietPlan({ ...dietSpec, days: 7 }, days, ['Breakfast', 'Lunch']).errors.join('\n')).toMatch(/must have exactly days/);
+    expect(checkDietPlan({ ...dietSpec, days: 7 }, days, ['Breakfast', 'Lunch'], { someDays: true }).errors).toEqual([]);
+  });
+
+  it('only suggests foods the diet type allows', () => {
+    // 10% protein, on the calorie target.
+    const lowProtein = (name: string, extra: Record<string, unknown> = {}) => meal(name, 900, { protein: (900 * 0.1) / 4, carbs: (900 * 0.6) / 4, ...extra });
+    const days = [{ dayNumber: 1, meals: [lowProtein('Aloo paratha'), lowProtein('Sabzi chawal', { mealType: 'Lunch' })] }];
+    const vegetarian = checkDietPlan({ ...dietSpec, dietType: 'Vegetarian' }, days, ['Breakfast', 'Lunch']).errors.join('\n');
+    expect(vegetarian).toMatch(/protein is 10% of calories; this plan needs 20-30%/);
+    expect(vegetarian).toMatch(/paneer/);
+    expect(vegetarian).not.toMatch(/chicken|mutton|fish|meat/);
+    const traditional = checkDietPlan(dietSpec, days, ['Breakfast', 'Lunch']).errors.join('\n');
+    expect(traditional).toMatch(/chicken/);
+  });
+
+  it('asks for another dish, not other portions, when the calories are still off', () => {
+    const days = [{ dayNumber: 1, meals: [meal('Oats', 700), meal('Rice bowl', 700, { mealType: 'Lunch' })] }];
+    expect(checkDietPlan(dietSpec, days, ['Breakfast', 'Lunch']).errors.join('\n')).toMatch(/1400 kcal; must be within 10% of 1800 kcal\..*add a dish or a snack/);
+  });
+
   it('rejects a portion too big for one meal', () => {
     const days = [
       {

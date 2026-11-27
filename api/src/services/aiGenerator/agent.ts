@@ -3,8 +3,8 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
 import { dropJobDraft, dropUnusedDraftExercises } from './batchService.js';
-import { JOB_STATUS, LIMITS, MediaSource, PendingMedia, ReviewData } from './constants.js';
-import { describeDietPlan, dietToolDefinitions, loadMealTypes, runDietTool } from './dietTools.js';
+import { JOB_STATUS, LIMITS, MediaSource, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
+import { describeDietPlan, dietToolDefinitions, loadMealTypes, runDietTool, saveRejectedDietPlan } from './dietTools.js';
 import { cuisineName, dietRulebook } from './dietRules.js';
 import {
   correctTags,
@@ -777,6 +777,18 @@ export const runPlanJob: JobHandler = async (ctx: JobContext): Promise<JobOutcom
       });
     }
 
+    // No version passed the checks: keep the last one as a draft that needs review, so the admin
+    // can make single meals again instead of paying for a whole new plan.
+    let openProblems: string[] = [];
+    if (!state.planId && kind === 'diet' && (await saveRejectedDietPlan(state))) {
+      openProblems = state.rejectedDiet?.errors.slice(0, 25) ?? [];
+      await rememberDraft();
+      record(state, {
+        type: 'note',
+        summary: 'Saved the last version although it still fails some checks, so single meals can be made again.',
+      });
+    }
+
     if (!state.planId) {
       const lastErrors = state.lastCheck?.errors.slice(0, 5) ?? [];
       const reason = gaveUp
@@ -812,6 +824,7 @@ export const runPlanJob: JobHandler = async (ctx: JobContext): Promise<JobOutcom
       ...(state.pendingMedia ? { pendingMedia: state.pendingMedia } : {}),
       ...(state.nutritionSources?.length ? { nutritionSources: state.nutritionSources } : {}),
       ...(suggestions.length ? { suggestions } : {}),
+      ...(openProblems.length ? { openProblems } : {}),
     };
     await prisma.aiGenerationJob.update({
       where: { id: ctx.job.id },
@@ -819,10 +832,11 @@ export const runPlanJob: JobHandler = async (ctx: JobContext): Promise<JobOutcom
     });
 
     const warnings = state.lastCheck?.warnings ?? [];
-    const lastSaveFailed = !!state.lastCheck?.errors.length;
+    const lastSaveFailed = !!state.lastCheck?.errors.length && !openProblems.length;
     const needsAttention = !approved || lastSaveFailed || stoppedByCap || reviewUnreadable;
     // Plain language with headings and bullets: the batch page is read by non-technical admins.
     const message = [
+      ...(openProblems.length ? [`${OPEN_PROBLEMS_HEADING}\n${bullets(openProblems)}`] : []),
       ...(stoppedByCap
         ? [
             'The spending limit for this batch was reached before the coach review, so nobody has checked this plan yet. Read it carefully before publishing, or press Retry and raise the limit.',

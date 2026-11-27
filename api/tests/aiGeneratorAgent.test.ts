@@ -29,6 +29,15 @@ jest.mock('../src/services/aiGenerator/exerciseTools', () => {
     runExerciseTool: (...args: unknown[]) => mockRunExerciseTool(...args),
   };
 });
+const mockRunDietTool = jest.fn();
+const mockSaveRejectedDietPlan = jest.fn();
+jest.mock('../src/services/aiGenerator/dietTools', () => ({
+  describeDietPlan: () => 'plan text',
+  dietToolDefinitions: () => [],
+  loadMealTypes: async () => [{ id: 't1', name: 'Breakfast' }],
+  runDietTool: (...args: unknown[]) => mockRunDietTool(...args),
+  saveRejectedDietPlan: (...args: unknown[]) => mockSaveRejectedDietPlan(...args),
+}));
 const mockPictureFor = jest.fn();
 jest.mock('../src/services/aiGenerator/media', () => ({ pictureFor: (...args: unknown[]) => mockPictureFor(...args), stockVideo: jest.fn() }));
 
@@ -294,6 +303,53 @@ it('treats a reviewer "None" must-fix item as no issue', async () => {
 
   expect(outcome.status).toBe('succeeded');
   expect(mockChat).toHaveBeenCalledTimes(4);
+});
+
+describe('a diet plan that never passes the checks', () => {
+  const dietCtx = {
+    ...ctx,
+    job: { ...ctx.job, spec: { goal: 'weight_loss', dietType: 'Vegetarian', days: 7, mealsPerDay: 4 } },
+    batch: { ...ctx.batch, kind: 'diet' },
+  };
+  const stillWrong = 'Day 3: protein is 17% of calories; this plan needs 20-30%.';
+  const rejectEverySave = () =>
+    mockRunDietTool.mockImplementation(async (state: any) => {
+      state.lastCheck = { errors: [stillWrong], warnings: [] };
+      state.rejectedDiet = { plan: { name: 'Veg', description: 'd', days: [] }, days: [], errors: [stillWrong] };
+      return { result: { saved: false, errors: [stillWrong] }, summary: 'rejected: 1 errors' };
+    });
+
+  it('is saved as a draft to review, with what still fails, instead of being thrown away', async () => {
+    rejectEverySave();
+    mockSaveRejectedDietPlan.mockImplementation(async (state: any) => {
+      state.planId = 'diet-1';
+      state.lastPlan = { kind: 'diet', plan: state.rejectedDiet.plan };
+      return true;
+    });
+    mockChat.mockResolvedValue(toolCall('save_diet_plan'));
+
+    const outcome = await runPlanJob(dietCtx as any);
+
+    expect(mockChat).toHaveBeenCalledTimes(5);
+    expect(outcome.status).toBe('needs_attention');
+    expect(outcome.resultPlanId).toBe('diet-1');
+    expect(outcome.message).toMatch(/these checks still fail/);
+    expect(outcome.message).toContain(stillWrong);
+    expect(outcome.message).not.toMatch(/earlier version/);
+    expect(mockPrisma.aiGenerationJob.update).toHaveBeenCalledWith({ where: { id: 'job-1' }, data: { reviewData: { openProblems: [stillWrong] } } });
+    expect(mockDropJobDraft).not.toHaveBeenCalled();
+  });
+
+  it('still fails when there is no version that can be written', async () => {
+    rejectEverySave();
+    mockSaveRejectedDietPlan.mockResolvedValue(false);
+    mockChat.mockResolvedValue(toolCall('save_diet_plan'));
+
+    const error: JobError = await runPlanJob(dietCtx as any).catch((e) => e);
+
+    expect(error).toBeInstanceOf(JobError);
+    expect(error.message).toMatch(/tried 5 times in a row/);
+  });
 });
 
 describe('drafts of failed tries', () => {

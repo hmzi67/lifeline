@@ -34,6 +34,8 @@ const BY_DIET_TYPE: Record<string, Partial<MacroTargets>> = {
   Mediterranean: { carbs: [40, 50], fat: [30, 40] },
   // Plant protein is bulky; 25%+ is hard to reach with normal home dishes.
   'Vegan (Plant diet)': { protein: [15, 30] },
+  // No meat or fish: dal, chana, dahi, paneer and eggs reach about 20-25% (a 23% day failed 5 saves).
+  Vegetarian: { protein: [20, 30] },
 };
 
 export const macroTargets = (goal: string, dietType: string): MacroTargets => {
@@ -103,6 +105,8 @@ const totalsOf = (items: Item[]): DayTotals =>
 export const balanceDay = (items: Item[], targets: MacroTargets, target: number): number[] => {
   const grams = items.map((item) => item.grams);
   const current = () => items.map((item, i) => ({ ...item, grams: grams[i] }));
+  // The 0.5-2x limit is against the model's own portion, across all passes.
+  const withinLimits = (item: Item, g: number) => Math.min(item.grams * MAX_FACTOR, item.max ?? Infinity, Math.max(Math.min(item.grams * MIN_FACTOR, item.max ?? Infinity), g));
   for (let pass = 0; pass < 3; pass++) {
     const problems = macroProblems(totalsOf(current()), targets);
     if (!problems.length) break;
@@ -139,9 +143,19 @@ export const balanceDay = (items: Item[], targets: MacroTargets, target: number)
       }
     }
     if (Math.abs(a - 1) < 0.01 && Math.abs(b - 1) < 0.01) break;
-    // The 0.5-2x limit is against the model's own portion, across all passes.
     items.forEach((item, i) => {
-      if (item.food) grams[i] = Math.min(item.grams * MAX_FACTOR, item.max ?? Infinity, Math.max(Math.min(item.grams * MIN_FACTOR, item.max ?? Infinity), grams[i] * (richer[i] ? a : b)));
+      if (item.food) grams[i] = withinLimits(item, grams[i] * (richer[i] ? a : b));
+    });
+  }
+  // A portion that hit a limit above leaves the day off its calories (a 1700 kcal day came out at
+  // 1481). One factor for every ingredient brings it back and keeps the protein/carb/fat shares;
+  // the second pass makes up for what the limits cut off the first.
+  for (let pass = 0; pass < 2; pass++) {
+    const kcal = totalsOf(current()).kcal;
+    if (!kcal || Math.abs(kcal - target) <= target * 0.02) break;
+    const factor = target / kcal;
+    items.forEach((item, i) => {
+      if (item.food) grams[i] = withinLimits(item, grams[i] * factor);
     });
   }
   return grams.map((g) => (g < 20 ? Math.max(1, Math.round(g)) : Math.round(g / 5) * 5));

@@ -29,7 +29,7 @@ export const revisedSpec = (spec: Record<string, unknown>) => {
 };
 
 /** Parses the ingredient list our draft writer puts at the top of a meal's recipe. */
-const splitRecipe = (recipe: string | null) => {
+export const splitRecipe = (recipe: string | null) => {
   const text = recipe ?? '';
   const match = /^Ingredients:\n((?:- .+\n?)+)\n?([\s\S]*)$/.exec(text);
   if (!match) return { ingredients: [], recipe: text.trim() };

@@ -106,11 +106,12 @@ export const loadMealTypes = async (state: AgentState) => {
   return state.mealTypes;
 };
 
-type ComputedMeal = DietDayComputed['meals'][number] & { recipe: string; grams: number; ingredientList: { name: string; grams: number }[]; sources: NutritionSource[] };
-type ComputedDay = { dayNumber: number; meals: ComputedMeal[] };
+export type ComputedMeal = DietDayComputed['meals'][number] & { recipe: string; grams: number; ingredientList: { name: string; grams: number }[]; sources: NutritionSource[] };
+export type ComputedDay = { dayNumber: number; meals: ComputedMeal[] };
+type DraftDays = Pick<DietPlanDraft, 'days'>;
 
 /** Runs every meal's ingredients through USDA. */
-const computeDays = async (plan: DietPlanDraft, signal: AbortSignal) => {
+const computeDays = async (plan: DraftDays, signal: AbortSignal) => {
   const days: ComputedDay[] = [];
   for (const day of plan.days) {
     const meals: ComputedMeal[] = [];
@@ -136,6 +137,68 @@ const computeDays = async (plan: DietPlanDraft, signal: AbortSignal) => {
   return days;
 };
 
+/**
+ * Sets the portions of the given days (calories first, then protein/carbs/fat) and checks the
+ * result. Used when a whole plan is saved and when one meal of a saved plan is made again.
+ */
+export const fitAndCheckDays = async <T extends DraftDays>(spec: DietSpec & { cuisine?: string }, draft: T, mealTypes: string[], signal: AbortSignal, options: { someDays?: boolean } = {}) => {
+  const target = Number(spec.caloriesPerDay ?? defaultCalories(spec.goal));
+  const firstPass = await computeDays(draft, signal);
+  const dayKcal = new Map(firstPass.map((d) => [d.dayNumber, d.meals.reduce((s, m) => s + m.kcal, 0)]));
+  // Our code sets the portions to hit the calorie target (lookups are cached, so recomputing is cheap).
+  const scaled = scalePortionsToTarget(draft, dayKcal, target);
+  // Then it shifts grams between protein-rich and other ingredients to hit the macro targets.
+  const foods = new Map<string, Awaited<ReturnType<typeof lookupFood>>>();
+  for (const day of scaled.plan.days) for (const meal of day.meals) for (const item of meal.ingredients) if (!foods.has(item.name)) foods.set(item.name, await lookupFood(item.name, signal));
+  const balanced = balancePlanMacros(scaled.plan, (n) => foods.get(n) ?? null, macroTargets(spec.goal, spec.dietType), target);
+  const plan = balanced.plan;
+  const changedDays = [...new Set([...scaled.adjusted.map((a) => a.dayNumber), ...balanced.adjusted])].sort((a, b) => a - b);
+  const days = changedDays.length ? await computeDays(plan, signal) : firstPass;
+  const check = checkDietPlan(spec, days, mealTypes, options);
+  check.errors.push(
+    ...checkCuisine(
+      spec.cuisine,
+      days.flatMap((d) => d.meals.map((m) => ({ where: `Day ${d.dayNumber} "${m.name}"`, name: m.name, ingredients: m.ingredients }))),
+    ),
+  );
+  return { plan, days, check, changedDays, target };
+};
+
+export const dayTotalsOf = (days: ComputedDay[]) =>
+  days.map((d) => ({
+    dayNumber: d.dayNumber,
+    kcal: Math.round(d.meals.reduce((s, m) => s + m.kcal, 0)),
+    protein: Math.round(d.meals.reduce((s, m) => s + m.protein, 0)),
+    carbs: Math.round(d.meals.reduce((s, m) => s + m.carbs, 0)),
+    fat: Math.round(d.meals.reduce((s, m) => s + m.fat, 0)),
+  }));
+
+/** One line per ingredient name, for the reviewer and the admin's preview. */
+export const nutritionSourcesOf = (days: ComputedDay[]) => {
+  const sources = new Map<string, NutritionSource>();
+  for (const day of days) for (const meal of day.meals) for (const source of meal.sources) sources.set(source.ingredient.trim().toLowerCase(), source);
+  return [...sources.values()].sort((a, b) => a.ingredient.localeCompare(b.ingredient));
+};
+
+/** Writes a checked (or, as a last resort, a still-failing) plan as this job's draft. */
+const keepDietPlan = async (state: AgentState, plan: DietPlanDraft, days: ComputedDay[]) => {
+  state.planId = await writeDietPlanDraft(state, plan, days, await loadMealTypes(state));
+  state.lastPlan = { kind: 'diet', plan };
+  state.dietTotals = dayTotalsOf(days);
+  state.nutritionSources = nutritionSourcesOf(days);
+};
+
+/**
+ * When the AI gave up without one version passing the checks, its last version is saved anyway as
+ * a draft that needs review, so the admin can make single meals again instead of paying for a
+ * whole new plan. Returns false when there is nothing that can be written.
+ */
+export const saveRejectedDietPlan = async (state: AgentState) => {
+  if (state.planId || !state.rejectedDiet) return false;
+  await keepDietPlan(state, state.rejectedDiet.plan, state.rejectedDiet.days);
+  return true;
+};
+
 export const runDietTool = async (state: AgentState, name: string, args: unknown): Promise<ToolResult> => {
   if (name === 'lookup_nutrition') {
     const parsed = z.object({ ingredients: z.array(ingredient).min(1).max(30) }).safeParse(args);
@@ -156,55 +219,31 @@ export const runDietTool = async (state: AgentState, name: string, args: unknown
     if (!parsed.success) return { result: { saved: false, errors: parsed.error.issues.slice(0, 10).map((i) => `${i.path.join('.')}: ${i.message}`) }, summary: 'invalid arguments' };
     const mealTypes = await loadMealTypes(state);
     const spec = state.spec as unknown as DietSpec;
-    const target = Number(spec.caloriesPerDay ?? defaultCalories(spec.goal));
-    const firstPass = await computeDays(parsed.data, state.ctx.signal);
-    const dayKcal = new Map(firstPass.map((d) => [d.dayNumber, d.meals.reduce((s, m) => s + m.kcal, 0)]));
-    // Our code sets the portions to hit the calorie target (lookups are cached, so recomputing is cheap).
-    const scaled = scalePortionsToTarget(parsed.data, dayKcal, target);
-    // Then it shifts grams between protein-rich and other ingredients to hit the macro targets.
-    const foods = new Map<string, Awaited<ReturnType<typeof lookupFood>>>();
-    for (const day of scaled.plan.days) for (const meal of day.meals) for (const item of meal.ingredients) if (!foods.has(item.name)) foods.set(item.name, await lookupFood(item.name, state.ctx.signal));
-    const balanced = balancePlanMacros(scaled.plan, (n) => foods.get(n) ?? null, macroTargets(spec.goal, spec.dietType), target);
-    const plan = balanced.plan;
-    const changedDays = [...new Set([...scaled.adjusted.map((a) => a.dayNumber), ...balanced.adjusted])].sort((a, b) => a - b);
-    const days = changedDays.length ? await computeDays(plan, state.ctx.signal) : firstPass;
+    const typeNames = mealTypes.map((t) => t.name);
+    const { plan, days, check, changedDays, target } = await fitAndCheckDays(spec as DietSpec & { cuisine?: string }, parsed.data, typeNames, state.ctx.signal);
     const portionsAdjusted = changedDays.length
       ? `Our code adjusted the portions on day ${changedDays.join(', ')} to hit ${target} kcal and the protein/carb/fat targets; it does this on every save, so focus on the other points.`
       : undefined;
-    const check = checkDietPlan(state.spec as unknown as DietSpec, days, mealTypes.map((t) => t.name));
-    const cuisine = (state.spec as { cuisine?: string }).cuisine;
-    check.errors.push(
-      ...checkCuisine(
-        cuisine,
-        days.flatMap((d) => d.meals.map((m) => ({ where: `Day ${d.dayNumber} "${m.name}"`, name: m.name, ingredients: m.ingredients }))),
-      ),
-    );
     const taken = (await existingPlanNames(state, 'diet')).get(plan.name.trim().toLowerCase());
     if (taken) check.errors.push(`A plan called "${taken}" already exists. Give this plan a clearly different name.`);
     state.lastCheck = check;
-    const dayTotals = days.map((d) => ({
-      dayNumber: d.dayNumber,
-      kcal: Math.round(d.meals.reduce((s, m) => s + m.kcal, 0)),
-      protein: Math.round(d.meals.reduce((s, m) => s + m.protein, 0)),
-      carbs: Math.round(d.meals.reduce((s, m) => s + m.carbs, 0)),
-      fat: Math.round(d.meals.reduce((s, m) => s + m.fat, 0)),
-    }));
-    if (check.errors.length) return { result: { saved: false, errors: check.errors.slice(0, 25), warnings: check.warnings, dayTotals, portionsAdjusted }, summary: `rejected: ${check.errors.length} errors` };
+    const dayTotals = dayTotalsOf(days);
+    if (check.errors.length) {
+      // Kept in case no version ever passes: see saveRejectedDietPlan. A plan whose name is taken
+      // or whose meal types don't exist can't be written.
+      const writable = !taken && days.length > 0 && days.every((d) => d.meals.length > 0 && d.meals.every((m) => typeNames.includes(m.mealType)));
+      if (writable) state.rejectedDiet = { plan, days, errors: check.errors };
+      return { result: { saved: false, errors: check.errors.slice(0, 25), warnings: check.warnings, dayTotals, portionsAdjusted }, summary: `rejected: ${check.errors.length} errors` };
+    }
 
-    state.planId = await writeDietPlanDraft(state, plan, days, mealTypes);
-    state.lastPlan = { kind: 'diet', plan };
-    state.dietTotals = dayTotals;
-    // One line per ingredient name, for the reviewer and the admin's preview.
-    const sources = new Map<string, NutritionSource>();
-    for (const day of days) for (const meal of day.meals) for (const source of meal.sources) sources.set(source.ingredient.trim().toLowerCase(), source);
-    state.nutritionSources = [...sources.values()].sort((a, b) => a.ingredient.localeCompare(b.ingredient));
+    await keepDietPlan(state, plan, days);
     return { result: { saved: true, planId: state.planId, warnings: check.warnings, dayTotals, portionsAdjusted }, summary: `saved (${check.warnings.length} warnings)` };
   }
 
   return { result: { error: `Unknown tool ${name}` }, summary: 'unknown tool' };
 };
 
-const recipeText = (meal: ComputedMeal) =>
+export const recipeText = (meal: ComputedMeal) =>
   `Ingredients:\n${meal.ingredientList.map((i) => `- ${i.name}: ${Math.round(i.grams)} g`).join('\n')}\n\n${meal.recipe}`;
 
 /** Creates the draft plan, or replaces the days of the one this job already saved. */

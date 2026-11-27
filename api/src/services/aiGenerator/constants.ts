@@ -58,7 +58,19 @@ export type ExerciseTags = { position: (typeof EXERCISE_POSITIONS)[number]; impa
 /** What a job keeps for the admin's review (ai_generation_jobs.review_data). */
 export type PendingMedia = Record<string, { image?: string; videoUrl?: string }>;
 export type NutritionSource = { ingredient: string; usdaMatch: string; kcalPer100g: number };
-export type ReviewData = { pendingMedia?: PendingMedia; nutritionSources?: NutritionSource[]; suggestions?: string[] };
+/** openProblems: checks a diet plan still fails; it was saved anyway so single meals can be made again. */
+export type ReviewData = { pendingMedia?: PendingMedia; nutritionSources?: NutritionSource[]; suggestions?: string[]; openProblems?: string[] };
+
+/** Heading of the still-failing checks in a job's message; the list under it is rewritten when a meal is made again. */
+export const OPEN_PROBLEMS_HEADING = 'Saved, but these checks still fail. Open the plan and press "Make this meal again" on a meal of each day listed:';
+export const OPEN_PROBLEMS_FIXED = 'The checks that failed earlier now pass. The coach review has not seen this plan, so read it before publishing.';
+
+/** A job message with its still-failing-checks section replaced by the given list. */
+export const withOpenProblems = (message: string | null | undefined, problems: string[]) => {
+  const blocks = (message ?? '').split('\n\n').filter((block) => block.trim() && !block.startsWith(OPEN_PROBLEMS_HEADING) && block !== OPEN_PROBLEMS_FIXED);
+  const first = problems.length ? `${OPEN_PROBLEMS_HEADING}\n${problems.map((p) => `• ${p}`).join('\n')}` : OPEN_PROBLEMS_FIXED;
+  return [first, ...blocks].join('\n\n');
+};
 
 export const LIMITS = {
   maxPlansPerBatch: 30,

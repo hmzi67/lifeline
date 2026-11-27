@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ImageIcon, Loader2, Maximize2, Upload, Video, X } from 'lucide-react';
+import { ImageIcon, Loader2, Maximize2, RefreshCw, Upload, Video, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { handleApiError, uploadFile } from '@/services/crudService';
 import { aiGeneratorService, type DietPreview, type ExercisePreview, type PlanPreview } from '@/services/aiGeneratorService';
@@ -106,15 +106,80 @@ const PictureSlot: React.FC<{
 
 const macro = (value: number | null) => (value == null ? '–' : Math.round(value));
 
-const DietBody: React.FC<{ plan: DietPreview; editable: boolean; save: (target: MediaTarget, id: string, image: string | null) => Promise<void> }> = ({ plan, editable, save }) => (
+/** Replaces one meal with a new dish; only on draft plans. The note is optional. */
+const MealAgain: React.FC<{ mealName: string; onRun: (note: string) => Promise<void> }> = ({ mealName, onRun }) => {
+    const [note, setNote] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+
+    const run = async () => {
+        setBusy(true);
+        setError('');
+        try {
+            await onRun(note.trim());
+            setNote('');
+        } catch (err) {
+            setError(handleApiError(err));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div className="mt-2">
+            <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                    type="text"
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
+                    maxLength={500}
+                    disabled={busy}
+                    placeholder="What should change? (optional, e.g. more protein, no eggs)"
+                    className="flex-1 min-w-0 rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                />
+                <button
+                    type="button"
+                    onClick={run}
+                    disabled={busy}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-cyan-700 disabled:opacity-60"
+                    title={`Replace "${mealName}" with a new dish. The rest of the plan stays.`}
+                >
+                    {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                    {busy ? 'Making a new meal…' : 'Make this meal again'}
+                </button>
+            </div>
+            {busy && <p className="text-[11px] text-gray-500 mt-1">This takes up to a minute and costs a few cents.</p>}
+            {error && <p className="text-[11px] text-red-600 mt-1">{error}</p>}
+        </div>
+    );
+};
+
+const DietBody: React.FC<{
+    plan: DietPreview;
+    editable: boolean;
+    save: (target: MediaTarget, id: string, image: string | null) => Promise<void>;
+    /** Set when the plan is still a draft, so a meal can be made again. */
+    mealAgain?: (mealId: string, note: string) => Promise<void>;
+}> = ({ plan, editable, save, mealAgain }) => (
     <div className="space-y-4">
         {plan.days.map((day) => {
             const total = day.meals.reduce((sum, meal) => sum + (meal.calories ?? 0), 0);
+            const problems = (plan.openProblems ?? []).filter((problem) => new RegExp(`^Day ${day.dayNumber}\\b`).test(problem));
             return (
                 <div key={day.dayNumber}>
                     <h4 className="text-sm font-semibold text-gray-800 mb-2">
                         Day {day.dayNumber} <span className="font-normal text-gray-500">· {total} kcal</span>
                     </h4>
+                    {problems.length > 0 && (
+                        <div className="mb-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">
+                            <div className="font-medium">This day still fails {problems.length === 1 ? 'a check' : 'some checks'}. Open a meal below and make it again.</div>
+                            <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                                {problems.map((problem) => (
+                                    <li key={problem}>{problem.replace(/^Day \d+:?\s*/, '')}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                     <div className="space-y-2">
                         {day.meals.map((meal) => (
                             <details key={meal.id} className="rounded-xl border border-gray-100 p-2">
@@ -130,6 +195,7 @@ const DietBody: React.FC<{ plan: DietPreview; editable: boolean; save: (target: 
                                     </div>
                                 </summary>
                                 {meal.recipe && <pre className="mt-2 text-xs text-gray-700 whitespace-pre-wrap font-sans bg-gray-50 rounded-lg p-3">{meal.recipe}</pre>}
+                                {mealAgain && <MealAgain mealName={meal.name} onRun={(note) => mealAgain(meal.id, note)} />}
                             </details>
                         ))}
                     </div>
@@ -254,6 +320,13 @@ const AiPlanPreview: React.FC<{ batchId: string; planId: string; canEditMedia: b
         if (target === 'plan') onChanged();
     };
 
+    const mealAgain = async (mealId: string, note: string) => {
+        await aiGeneratorService.regenerateMeal(batchId, planId, mealId, note || undefined);
+        await load();
+        // The batch page shows the plan's cost and what still fails.
+        onChanged();
+    };
+
     return (
         <Dialog open onOpenChange={(next) => !next && onClose()}>
             <DialogContent className="bg-white sm:max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -282,7 +355,7 @@ const AiPlanPreview: React.FC<{ batchId: string; planId: string; canEditMedia: b
                         </div>
                         {plan.kind === 'diet' && !!plan.nutritionSources?.length && <NutritionSources sources={plan.nutritionSources} />}
                         {plan.kind === 'diet' ? (
-                            <DietBody plan={plan} editable={canEditMedia} save={(t, id, url) => save(t, id, url)} />
+                            <DietBody plan={plan} editable={canEditMedia} save={(t, id, url) => save(t, id, url)} mealAgain={plan.status === 'draft' ? mealAgain : undefined} />
                         ) : (
                             <ExerciseBody plan={plan} editable={canEditMedia} save={save} />
                         )}

@@ -39,9 +39,14 @@ describe('macro targets', () => {
     expect(macroTargets('unknown', 'Traditional')).toEqual({ protein: [15, 30], carbs: [45, 60], fat: [20, 35] });
   });
 
+  it('asks less protein of a vegetarian plan, which has no meat or fish', () => {
+    expect(macroTargets('weight_loss', 'Traditional').protein).toEqual([25, 35]);
+    expect(macroTargets('weight_loss', 'Vegetarian')).toEqual({ protein: [20, 30], carbs: [35, 50], fat: [20, 35] });
+  });
+
   it('always leaves room to add up to 100%', () => {
     for (const goal of ['weight_loss', 'build_muscle', 'weight_gain', 'x']) {
-      for (const type of ['Traditional', 'High-Protein', 'Keto', 'Diabetes type 1', 'High Calories', 'Paleo', 'Mediterranean', 'Vegan (Plant diet)', 'Calorie-Cutting']) {
+      for (const type of ['Traditional', 'High-Protein', 'Keto', 'Diabetes type 1', 'High Calories', 'Paleo', 'Mediterranean', 'Vegan (Plant diet)', 'Vegetarian', 'Calorie-Cutting']) {
         const t = macroTargets(goal, type);
         expect(t.protein[0] + t.carbs[0] + t.fat[0]).toBeLessThanOrEqual(100);
         expect(t.protein[1] + t.carbs[1] + t.fat[1]).toBeGreaterThanOrEqual(100);
@@ -100,6 +105,22 @@ describe('moving portions toward the targets', () => {
     const items = lowProteinDay().map((item) => ({ ...item, max: item.food === FOODS['chicken breast, cooked'] ? 200 : undefined }));
     const grams = balanceDay(items, macroTargets('build_muscle', 'High-Protein'), 2400);
     expect(grams[2]).toBeLessThanOrEqual(200);
+  });
+
+  it('keeps the calories when a protein food hits its portion limit', () => {
+    // A vegetarian day whose dal and dahi can't grow enough: the day used to come out about 11% short.
+    const items = [
+      { grams: 300, food: FOODS.roti },
+      { grams: 400, food: FOODS['rice, cooked'] },
+      { grams: 150, food: FOODS['masoor dal, cooked'], max: 150 },
+      { grams: 100, food: FOODS['yogurt, plain'], max: 200 },
+      { grams: 20, food: FOODS.oil },
+    ];
+    const grams = balanceDay(items, macroTargets('weight_loss', 'Vegetarian'), 1700);
+    const after = totals(items.map((item, i) => ({ ...item, grams: grams[i] })));
+    expect(Math.abs(after.kcal - 1700)).toBeLessThan(1700 * 0.05);
+    expect(grams[2]).toBeLessThanOrEqual(150);
+    expect(grams[3]).toBeLessThanOrEqual(200);
   });
 
   it('knows the portion limits', () => {

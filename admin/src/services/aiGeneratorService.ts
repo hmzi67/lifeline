@@ -120,6 +120,8 @@ export interface DietPreview {
     cuisineName: string | null;
     /** The USDA food each ingredient's calories and macros came from. */
     nutritionSources?: { ingredient: string; usdaMatch: string; kcalPer100g: number }[];
+    /** Checks the plan still fails (each starts with "Day N"); it was saved so single meals can be made again. */
+    openProblems?: string[];
     days: {
         dayNumber: number;
         meals: {
@@ -159,6 +161,15 @@ export const aiGeneratorService = {
         (await api.post(`${base}/batches/${id}/discard`, planIds ? { planIds } : {})).data.data as Record<string, number>,
     planPreview: async (batchId: string, planId: string) =>
         (await api.get<{ data: PlanPreview }>(`${base}/batches/${batchId}/plans/${planId}`)).data.data,
+    /** Replaces one meal of a draft diet plan with a new dish; `problems` are the checks its day still fails. */
+    regenerateMeal: async (batchId: string, planId: string, mealId: string, note?: string) =>
+        (await api.post(`${base}/batches/${batchId}/plans/${planId}/meals/${mealId}/regenerate`, note ? { note } : {}, { timeout: 240_000 })).data.data as {
+            mealId: string;
+            name: string;
+            dayNumber: number;
+            problems: string[];
+            costUsd: number;
+        },
     setMedia: async (batchId: string, body: { target: 'plan' | 'meal' | 'exercise'; id: string; image?: string | null; videoUrl?: string | null }) =>
         (await api.post(`${base}/batches/${batchId}/media`, body)).data.data as { updated: number },
 };
