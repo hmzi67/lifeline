@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { config } from '../config/index.js';
 import { canSee, visibleTo } from '../utils/contentStatus.js';
+import { PLAN_GOALS, parsePlanGoal } from '../utils/planGoals.js';
 
 interface DietPlanQuery {
   query?: string;
@@ -52,22 +53,8 @@ const BMI_CATEGORY_KEYWORDS: Record<string, string[]> = {
 
 // Goals an admin can give a plan, with the words the app matches a user's goal against.
 // Sent to clients as `category`, which current app builds already search when filtering plans.
-export const DIET_PLAN_GOALS: Record<string, string> = {
-  weight_loss: 'weight loss',
-  weight_gain: 'weight gain',
-  build_muscle: 'build muscle',
-  modify_diet: 'modify diet',
-  manage_stress: 'manage stress',
-  intermittent_fasting: 'intermittent fasting',
-};
-
-/** undefined: not sent; null: cleared; string: a known goal. Throws on an unknown goal. */
-const parseGoal = (value: unknown): string | null | undefined => {
-  if (value === undefined) return undefined;
-  if (value === null || value === '') return null;
-  if (typeof value === 'string' && DIET_PLAN_GOALS[value]) return value;
-  throw new Error(`goal must be one of: ${Object.keys(DIET_PLAN_GOALS).join(', ')}`);
-};
+export const DIET_PLAN_GOALS = PLAN_GOALS;
+const parseGoal = parsePlanGoal;
 
 const withCategory = <T extends { goal?: string | null }>(plan: T): T & { category: string | null } => ({
   ...plan,

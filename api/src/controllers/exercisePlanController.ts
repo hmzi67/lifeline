@@ -1,13 +1,42 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
-import { canSee, visibleTo } from '../utils/contentStatus.js';
+import { canSee, isAdminViewer, PUBLISHED_ONLY, visibleTo } from '../utils/contentStatus.js';
+import { verifyAccessToken } from '../utils/accessToken.js';
+import { parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
+
+/**
+ * For a signed-in app user with a goal: plans made for that goal, plans with no goal (for
+ * everyone), and plans the user has started. Nothing is filtered for admins, guests, users
+ * without a known goal, or when no published plan would be left.
+ */
+const goalFilterFor = async (req: Request) => {
+  if (isAdminViewer(req)) return {};
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return {};
+  let userId: string;
+  try {
+    userId = verifyAccessToken(header.substring(7)).userId;
+  } catch {
+    return {};
+  }
+
+  const questionnaire = await prisma.questionnaire.findFirst({ where: { userId }, select: { goal: true } });
+  const goal = userGoalKey(questionnaire?.goal);
+  if (!goal) return {};
+
+  const forGoal = { OR: [{ goal }, { goal: null }] };
+  if (!(await prisma.exercisePlan.count({ where: { ...PUBLISHED_ONLY, ...forGoal } }))) return {};
+
+  const started = await prisma.userActiveExercisePlan.findMany({ where: { userId }, select: { planId: true } });
+  return { OR: [...forGoal.OR, { id: { in: started.map((s) => s.planId) } }] };
+};
 
 // Get all exercise plans
 export const getAllExercisePlans = async (req: Request, res: Response): Promise<void> => {
   try {
     const exercisePlansPage = await prisma.exercisePlan.findMany({
-      where: visibleTo(req),
+      where: { ...visibleTo(req), ...(await goalFilterFor(req)) },
       ...cursorArgs(req.query),
       orderBy: { id: 'asc' },
       include: {
@@ -104,13 +133,22 @@ export const createExercisePlan = async (req: Request, res: Response): Promise<v
       return;
     }
 
+    let goal: string | null | undefined;
+    try {
+      goal = parsePlanGoal(req.body.goal);
+    } catch (e) {
+      res.status(400).json({ success: false, message: (e as Error).message });
+      return;
+    }
+
     const exercisePlan = await prisma.exercisePlan.create({
       data: {
         name,
         description: description || null,
         image: image || null,
         level: level || null,
-        durationWeeks: durationWeeks || null
+        durationWeeks: durationWeeks || null,
+        goal: goal ?? null
       }
     });
 
@@ -147,7 +185,16 @@ export const updateExercisePlan = async (req: Request, res: Response): Promise<v
       return;
     }
 
+    let goal: string | null | undefined;
+    try {
+      goal = parsePlanGoal(req.body.goal);
+    } catch (e) {
+      res.status(400).json({ success: false, message: (e as Error).message });
+      return;
+    }
+
     const updateData: any = {};
+    if (goal !== undefined) updateData.goal = goal;
     if (name !== undefined) updateData.name = name;
     if (description !== undefined) updateData.description = description;
     if (image !== undefined) updateData.image = image;

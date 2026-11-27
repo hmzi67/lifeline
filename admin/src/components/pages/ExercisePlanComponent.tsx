@@ -39,6 +39,7 @@ interface ExercisePlanApi {
     image: string | null;
     level: string | null;
     durationWeeks: number | null;
+    goal?: string | null;
     exercisePlanWeeks?: { id: string; weekNumber: number; exercisePlanSchedule?: ScheduleApiRow[] }[];
 }
 
@@ -59,6 +60,7 @@ interface PlanForm {
     name: string;
     description: string;
     level: string;
+    goal: string;
     weeks: string;
     imageFile: File | null;
     imagePreview: string;
@@ -69,8 +71,19 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 // Stored lowercase (the app and the AI generator use these keys); shown capitalized.
 const LEVELS = ['beginner', 'intermediate', 'advanced'];
 const levelLabel = (level: string | null | undefined) => (level ? level.charAt(0).toUpperCase() + level.slice(1).toLowerCase() : '');
+// The goal a user picks in the app; a plan with no goal is shown to everyone.
+const GOALS = [
+    { value: 'weight_loss', label: 'Weight Loss' },
+    { value: 'weight_gain', label: 'Weight Gain' },
+    { value: 'build_muscle', label: 'Build Muscle' },
+    { value: 'modify_diet', label: 'Modify Diet' },
+    { value: 'manage_stress', label: 'Manage Stress' },
+    { value: 'intermittent_fasting', label: 'Intermittent Fasting' },
+];
+const ANY_GOAL = 'any';
+const goalLabel = (goal: string | null | undefined) => GOALS.find(g => g.value === goal)?.label || 'Everyone';
 
-const emptyForm = (): PlanForm => ({ name: '', description: '', level: '', weeks: '4', imageFile: null, imagePreview: '' });
+const emptyForm = (): PlanForm => ({ name: '', description: '', level: '', goal: ANY_GOAL, weeks: '4', imageFile: null, imagePreview: '' });
 
 let keySeed = Date.now();
 const nextKey = () => keySeed++;
@@ -153,6 +166,7 @@ const ExercisePlanComponent: React.FC = () => {
             name: plan.name || '',
             description: plan.description || '',
             level: (plan.level || '').toLowerCase(),
+            goal: plan.goal || ANY_GOAL,
             weeks: String(plan.durationWeeks || Math.max(1, ...(plan.exercisePlanWeeks || []).map(w => w.weekNumber))),
             imageFile: null,
             imagePreview: plan.image || '',
@@ -273,6 +287,7 @@ const ExercisePlanComponent: React.FC = () => {
                 name: form.name.trim(),
                 description: form.description.trim() || null,
                 level: form.level || null,
+                goal: form.goal === ANY_GOAL ? null : form.goal,
                 durationWeeks: weekCount,
                 image,
             };
@@ -376,8 +391,8 @@ const ExercisePlanComponent: React.FC = () => {
                     <table className="w-full bg-white rounded-xl overflow-hidden">
                         <thead className="bg-gradient-to-r from-teal-100 to-cyan-100">
                             <tr>
-                                {['Plan', 'Level', 'Weeks', 'Workouts', 'Actions'].map((h, i) => (
-                                    <th key={h} className={`px-5 py-4 text-xs font-semibold text-gray-600 uppercase tracking-wider ${i === 4 ? 'text-right' : 'text-left'}`}>{h}</th>
+                                {['Plan', 'Level', 'Goal', 'Weeks', 'Workouts', 'Actions'].map((h, i) => (
+                                    <th key={h} className={`px-5 py-4 text-xs font-semibold text-gray-600 uppercase tracking-wider ${i === 5 ? 'text-right' : 'text-left'}`}>{h}</th>
                                 ))}
                             </tr>
                         </thead>
@@ -400,6 +415,7 @@ const ExercisePlanComponent: React.FC = () => {
                                         </div>
                                     </td>
                                     <td className="px-5 py-4 text-sm text-gray-700">{levelLabel(plan.level) || '—'}</td>
+                                    <td className="px-5 py-4 text-sm text-gray-700">{goalLabel(plan.goal)}</td>
                                     <td className="px-5 py-4 text-sm text-gray-700">{plan.durationWeeks ?? plan.exercisePlanWeeks?.length ?? '—'}</td>
                                     <td className="px-5 py-4">
                                         <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${workoutCount(plan) ? 'bg-teal-100 text-teal-700' : 'bg-amber-100 text-amber-700'}`}>
@@ -527,6 +543,16 @@ const ExercisePlanComponent: React.FC = () => {
                             <Select value={form.level} onValueChange={v => setForm(f => ({ ...f, level: v }))}>
                                 <SelectTrigger><SelectValue placeholder="Select level" /></SelectTrigger>
                                 <SelectContent>{LEVELS.map(l => <SelectItem key={l} value={l}>{levelLabel(l)}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Goal</Label>
+                            <Select value={form.goal} onValueChange={v => setForm(f => ({ ...f, goal: v }))}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value={ANY_GOAL}>Everyone</SelectItem>
+                                    {GOALS.map(g => <SelectItem key={g.value} value={g.value}>{g.label}</SelectItem>)}
+                                </SelectContent>
                             </Select>
                         </div>
                         <div className="space-y-1.5">

@@ -463,6 +463,8 @@ model ExercisePlan {
   image                  String?                    @db.Text
   level                  String?                    @db.VarChar(20)
   durationWeeks          Int?                       @map("duration_weeks")
+  /// Who the plan is for (a PLAN_GOALS key). Empty: shown to everyone.
+  goal                   String?                    @db.VarChar(50)
   /// draft (made by the AI generator, admins only) or published (visible in the app).
   status                 String                     @default("published") @db.VarChar(20)
   /// The AI generation batch that created this row, if any.

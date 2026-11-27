@@ -53,6 +53,7 @@ export const exercisePlanBody = z.object({
   image: url,
   level: text(50),
   durationWeeks: numeric,
+  goal: text(50),
 });
 
 export const exercisePlanScheduleBody = z.object({
