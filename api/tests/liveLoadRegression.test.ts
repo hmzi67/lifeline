@@ -128,9 +128,15 @@ describe('Live-load report regression: real app over HTTP, synthetic database', 
       select: { date: true, weight: true, unit: true },
     }));
   });
-  it('continues enforcing VIP for free accounts', async () => {
-    const response = await call('/api/progress/summary');
+  it('continues enforcing VIP on changes for free accounts', async () => {
+    const response = await call('/api/favorite-meditations', users[0], {
+      method: 'POST', body: JSON.stringify({ meditationSessionId: 'session-one' }),
+    });
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ code: 'ACTIVE_SUBSCRIPTION_REQUIRED' });
+  });
+  it('lets free accounts keep reading VIP content after the free week', async () => {
+    const response = await call('/api/meditations');
+    expect(response.status).not.toBe(403);
   });
 });

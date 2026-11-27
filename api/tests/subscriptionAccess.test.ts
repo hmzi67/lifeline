@@ -41,7 +41,9 @@ const createResponse = (): MockResponse => {
   return response;
 };
 
+// A change (not a read): reads never need a license.
 const authenticatedRequest = () => ({
+  method: 'POST',
   user: { id: 'user-one', email: 'user@example.com', role: '' },
 });
 
@@ -135,6 +137,18 @@ describe('subscription access', () => {
     expect(response.statusCode).toBe(403);
     expect(response.body.code).toBe('ACTIVE_SUBSCRIPTION_REQUIRED');
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it('still lets an account without a license read protected content', async () => {
+    mockPrisma.userLicense.findFirst.mockResolvedValue(null);
+    mockPrisma.freeWeekClaim.findUnique.mockResolvedValue({ startedAt: daysAgo(8) });
+    const response = createResponse();
+    const next = jest.fn();
+
+    await requireActiveLicense({ ...authenticatedRequest(), method: 'GET' } as any, response as any, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(response.status).not.toHaveBeenCalled();
   });
 
   it('allows protected content when the backend has an active license', async () => {

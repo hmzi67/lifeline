@@ -19,6 +19,11 @@ const requireActiveLicense = async (req: Request, res: Response, next: NextFunct
     return next();
   }
 
+  // Once the free week ends the app stays readable; only changes need VIP.
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+
   try {
     // VIP, or the account's free week (timed by the server clock) is still running.
     const hasAccess = Boolean(await findActiveLicense(userId)) || (await findFreeWeek(user.email)).active;
