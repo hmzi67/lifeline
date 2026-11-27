@@ -3,6 +3,7 @@ import type Stripe from 'stripe';
 import { prisma } from '../config/database.js';
 import { getOrCreateAppAccountToken, verifySignedTransaction } from './appStoreService.js';
 import { challengePhase, isChallengeVisible } from './challengeTimeline.js';
+import { JOIN_STATUS } from './challengeJoin.js';
 import { notifyUser } from './notificationService.js';
 
 /** Lengths a user can choose for a challenge they submit. */
@@ -72,8 +73,15 @@ const loadPayableChallenge = async (challengeId: string, userId: string) => {
   const pricing = challengePricing(challenge);
   if (!pricing.isPaid) throw new ChallengePaymentError('This challenge is free to join', 400);
 
-  const joined = await prisma.userChallenge.findFirst({ where: { challengeId, userId }, select: { id: true } });
-  if (joined) throw new ChallengePaymentError('You have already joined this challenge', 409);
+  // Paying completes a join an admin has approved.
+  const request = await prisma.userChallenge.findFirst({ where: { challengeId, userId }, select: { status: true } });
+  if (request?.status === JOIN_STATUS.JOINED) throw new ChallengePaymentError('You have already joined this challenge', 409);
+  if (request?.status === JOIN_STATUS.PENDING) {
+    throw new ChallengePaymentError('Your request to join is waiting for approval', 403);
+  }
+  if (request?.status !== JOIN_STATUS.APPROVED) {
+    throw new ChallengePaymentError('Request to join this challenge first; you can pay once it is approved', 403);
+  }
 
   return { challenge, pricing };
 };
@@ -92,9 +100,18 @@ const finalizeFee = async (feeId: string) => {
     if (!fee?.userId || !fee.challengeId) throw new ChallengePaymentError('Payment record is incomplete', 500);
     if (count === 0) return { fee, newlyJoined: false };
 
-    await tx.userChallenge.create({
-      data: { challengeId: fee.challengeId, userId: fee.userId, feeId: fee.id, joinedAt: new Date() },
+    // Completes the approved request; a payment with no request on record (one started before
+    // joins needed approval) still joins, since the user has paid.
+    const joinedData = { status: JOIN_STATUS.JOINED, feeId: fee.id, joinedAt: new Date() };
+    const request = await tx.userChallenge.findFirst({
+      where: { challengeId: fee.challengeId, userId: fee.userId },
+      select: { id: true },
     });
+    if (request) {
+      await tx.userChallenge.update({ where: { id: request.id }, data: joinedData });
+    } else {
+      await tx.userChallenge.create({ data: { challengeId: fee.challengeId, userId: fee.userId, ...joinedData } });
+    }
     return { fee, newlyJoined: true };
   });
 

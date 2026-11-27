@@ -109,20 +109,20 @@ describe('catalog mutation route security', () => {
     const adminLayers = mutationLayers.filter((layer) => !userLayers.includes(layer));
 
     expect(userLayers).toHaveLength(7);
-    // create, update, set exercises/diets, delete, approve/reject and resolve reports
-    expect(adminLayers).toHaveLength(6);
+    // create, update, set exercises/diets, delete, approve/reject, resolve reports and review join requests
+    expect(adminLayers).toHaveLength(7);
     for (const layer of userLayers) {
       expect(layer.route!.stack[0].handle).toBe(mockAuthenticate);
       expect(layer.route!.stack.map((entry) => entry.handle)).not.toContain(mockAdminAuthorization);
     }
 
-    const pendingLayer = (challengeRouter.stack as RouteLayer[]).find(
-      (layer) => layer.route?.path === '/approvals/pending',
-    );
-    expect(pendingLayer!.route!.stack.map((entry) => entry.handle).slice(0, 2)).toEqual([
-      mockAuthenticate,
-      mockAdminAuthorization,
-    ]);
+    for (const path of ['/approvals/pending', '/join-requests/pending']) {
+      const pendingLayer = (challengeRouter.stack as RouteLayer[]).find((layer) => layer.route?.path === path);
+      expect(pendingLayer!.route!.stack.map((entry) => entry.handle).slice(0, 2)).toEqual([
+        mockAuthenticate,
+        mockAdminAuthorization,
+      ]);
+    }
 
     for (const layer of adminLayers) {
       const handlers = layer.route!.stack.map((entry) => entry.handle);

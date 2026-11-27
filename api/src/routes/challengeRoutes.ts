@@ -8,11 +8,13 @@ import {
     getChallengeById,
     getChallengeReports,
     getPendingChallenges,
+    getPendingJoinRequests,
     joinChallenge,
     recordChallengeApplePurchase,
     reportChallenge,
     resolveChallengeReports,
     reviewChallenge,
+    reviewJoinRequest,
     startChallengeCheckout,
     submitChallenge,
     updateChallenge,
@@ -38,6 +40,16 @@ challengeRoute.get('/approvals/pending', authenticate, authorize(['admin']), get
 // @desc    Challenges with open user reports, for moderation
 // @access  Admin
 challengeRoute.get('/reports', authenticate, authorize(['admin']), getChallengeReports);
+
+// @route   GET /api/challenges/join-requests/pending
+// @desc    Requests to join a challenge waiting for an admin, oldest first
+// @access  Admin
+challengeRoute.get('/join-requests/pending', authenticate, authorize(['admin']), getPendingJoinRequests);
+
+// @route   PATCH /api/challenges/join-requests/:requestId
+// @desc    Approve or reject a request to join a challenge
+// @access  Admin
+challengeRoute.patch('/join-requests/:requestId', authenticate, authorize(['admin']), reviewJoinRequest);
 
 // @route   POST /api/challenges/submit
 // @desc    Submit a challenge for admin review

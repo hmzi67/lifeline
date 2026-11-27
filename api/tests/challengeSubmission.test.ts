@@ -8,7 +8,7 @@ const mockPrisma = {
     create: jest.fn(),
     update: jest.fn(),
   },
-  userChallenge: { findFirst: jest.fn(), create: jest.fn() },
+  userChallenge: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
 };
 
 jest.mock('@prisma/client', () => ({
@@ -20,7 +20,7 @@ jest.mock('../src/services/notificationService', () => ({
   notifyUser: (...args: unknown[]) => mockNotifyUser(...args),
 }));
 
-const { joinChallenge, reviewChallenge, submitChallenge } =
+const { joinChallenge, reviewChallenge, reviewJoinRequest, submitChallenge } =
   require('../src/controllers/challengeController') as typeof import('../src/controllers/challengeController');
 const { challengePhase } = require('../src/services/challengeTimeline') as typeof import('../src/services/challengeTimeline');
 
@@ -157,17 +157,63 @@ describe('joinChallenge', () => {
     expect(mockPrisma.userChallenge.create).not.toHaveBeenCalled();
   });
 
-  it('sends paid challenges through checkout instead of joining for free', async () => {
-    mockPrisma.challenge.findUnique.mockResolvedValue({
-      id: CHALLENGE_ID, approvalStatus: 'APPROVED', status: 'ACTIVE', dailyFee: 1, durationDays: 7,
-      scheduledAt: null, startDate: null, endDate: null,
+  const openChallenge = (overrides: Record<string, unknown> = {}) => ({
+    id: CHALLENGE_ID, name: 'Morning Run', approvalStatus: 'APPROVED', status: 'ACTIVE', dailyFee: null, durationDays: 7,
+    scheduledAt: null, startDate: null, endDate: null, ...overrides,
+  });
+
+  beforeEach(() => {
+    mockPrisma.userChallenge.findFirst.mockReset().mockResolvedValue(null);
+    mockPrisma.userChallenge.create.mockReset().mockImplementation(async ({ data }: any) => ({ id: 'uc-1', ...data }));
+    mockPrisma.userChallenge.update.mockReset().mockImplementation(async ({ data }: any) => ({ id: 'uc-1', ...data }));
+  });
+
+  it('sends a request for an admin to approve instead of joining, free or paid', async () => {
+    for (const challenge of [openChallenge(), openChallenge({ dailyFee: 1 })]) {
+      mockPrisma.challenge.findUnique.mockResolvedValue(challenge);
+      mockPrisma.userChallenge.create.mockClear();
+      const res = createResponse();
+
+      await joinChallenge({ params: { id: CHALLENGE_ID }, user: { id: 'user-2' } } as any, res as any);
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.joinStatus).toBe('PENDING');
+      expect(mockPrisma.userChallenge.create.mock.calls[0][0].data).toMatchObject({ userId: 'user-2', status: 'PENDING' });
+      expect(mockPrisma.userChallenge.create.mock.calls[0][0].data.joinedAt).toBeUndefined();
+    }
+    expect(mockNotifyUser).not.toHaveBeenCalled();
+  });
+
+  it('does not ask twice, and lets a declined user ask again', async () => {
+    mockPrisma.challenge.findUnique.mockResolvedValue(openChallenge({ dailyFee: 1 }));
+    for (const status of ['PENDING', 'APPROVED', 'JOINED']) {
+      mockPrisma.userChallenge.findFirst.mockResolvedValueOnce({ id: 'uc-1', status });
+      const res = createResponse();
+      await joinChallenge({ params: { id: CHALLENGE_ID }, user: { id: 'user-2' } } as any, res as any);
+      expect(res.statusCode).toBe(409);
+    }
+
+    mockPrisma.userChallenge.findFirst.mockResolvedValueOnce({ id: 'uc-1', status: 'REJECTED', rejectionReason: 'Full' });
+    const res = createResponse();
+    await joinChallenge({ params: { id: CHALLENGE_ID }, user: { id: 'user-2' } } as any, res as any);
+
+    expect(res.statusCode).toBe(201);
+    expect(mockPrisma.userChallenge.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'uc-1' },
+      data: { status: 'PENDING', rejectionReason: null },
     });
+  });
+
+  it('joins someone approved for a paid challenge that has since been made free', async () => {
+    mockPrisma.challenge.findUnique.mockResolvedValue(openChallenge());
+    mockPrisma.userChallenge.findFirst.mockResolvedValueOnce({ id: 'uc-1', status: 'APPROVED' });
     const res = createResponse();
 
     await joinChallenge({ params: { id: CHALLENGE_ID }, user: { id: 'user-2' } } as any, res as any);
 
-    expect(res.statusCode).toBe(402);
-    expect(mockPrisma.userChallenge.create).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(201);
+    expect(res.body.data.joinStatus).toBe('JOINED');
+    expect(mockPrisma.userChallenge.update.mock.calls[0][0].data).toMatchObject({ status: 'JOINED' });
   });
 
   it('rejects a duration the App Store has no product for', async () => {
@@ -177,6 +223,68 @@ describe('joinChallenge', () => {
       res as any,
     );
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('reviewJoinRequest', () => {
+  const REQUEST_ID = 'ckrequest00000000000000001';
+  const review = async (body: Record<string, unknown>) => {
+    const res = createResponse();
+    await reviewJoinRequest({ params: { requestId: REQUEST_ID }, body } as any, res as any);
+    return res;
+  };
+  const pendingRequest = (challenge: Record<string, unknown>) => ({
+    id: REQUEST_ID, userId: 'user-2', status: 'PENDING',
+    challenge: { id: CHALLENGE_ID, name: 'Morning Run', dailyFee: null, durationDays: 7, ...challenge },
+  });
+
+  beforeEach(() => {
+    mockPrisma.userChallenge.updateMany.mockReset().mockResolvedValue({ count: 1 });
+  });
+
+  it('joins a free challenge straight away and tells the user', async () => {
+    mockPrisma.userChallenge.findUnique.mockResolvedValue(pendingRequest({}));
+
+    const res = await review({ action: 'approve' });
+
+    expect(res.statusCode).toBe(200);
+    const { where, data } = mockPrisma.userChallenge.updateMany.mock.calls[0][0];
+    expect(where).toEqual({ id: REQUEST_ID, status: 'PENDING' });
+    expect(data).toMatchObject({ status: 'JOINED', rejectionReason: null });
+    expect(data.joinedAt).toBeInstanceOf(Date);
+    expect(mockNotifyUser).toHaveBeenCalledWith('user-2', expect.objectContaining({ title: 'Challenge joined' }));
+  });
+
+  it('lets the user pay for an approved paid challenge, without joining them yet', async () => {
+    mockPrisma.userChallenge.findUnique.mockResolvedValue(pendingRequest({ dailyFee: 1 }));
+
+    await review({ action: 'approve' });
+
+    const { data } = mockPrisma.userChallenge.updateMany.mock.calls[0][0];
+    expect(data.status).toBe('APPROVED');
+    expect(data.joinedAt).toBeUndefined();
+    expect(mockNotifyUser.mock.calls[0][1].body).toContain('Pay the entry fee');
+  });
+
+  it('declines with a reason the user can see', async () => {
+    mockPrisma.userChallenge.findUnique.mockResolvedValue(pendingRequest({}));
+
+    await review({ action: 'reject', rejectionReason: 'Challenge is full' });
+
+    expect(mockPrisma.userChallenge.updateMany.mock.calls[0][0].data).toMatchObject({
+      status: 'REJECTED', rejectionReason: 'Challenge is full',
+    });
+    expect(mockNotifyUser.mock.calls[0][1].body).toContain('Challenge is full');
+  });
+
+  it('refuses a request already reviewed, including by another admin at the same time', async () => {
+    mockPrisma.userChallenge.findUnique.mockResolvedValue({ ...pendingRequest({}), status: 'JOINED' });
+    expect((await review({ action: 'approve' })).statusCode).toBe(409);
+
+    mockPrisma.userChallenge.findUnique.mockResolvedValue(pendingRequest({}));
+    mockPrisma.userChallenge.updateMany.mockResolvedValue({ count: 0 });
+    expect((await review({ action: 'approve' })).statusCode).toBe(409);
+    expect(mockNotifyUser).not.toHaveBeenCalled();
   });
 });
 

@@ -660,20 +660,27 @@ model ChallengeFee {
 
 // User Challenges Table
 model UserChallenge {
-  id          String        @id @default(cuid())
-  challengeId String?       @map("challenge_id")
-  feeId       String?       @map("fee_id")
-  userId      String?       @map("user_id")
-  date        DateTime?     @db.Date
-  time        DateTime?     @db.Time(6)
-  joinedAt    DateTime?     @map("joined_at")
-  completedAt DateTime?     @map("completed_at")
-  challenge   Challenge?    @relation(fields: [challengeId], references: [id])
-  fee         ChallengeFee? @relation(fields: [feeId], references: [id])
-  user        User?         @relation(fields: [userId], references: [id])
+  id              String        @id @default(cuid())
+  challengeId     String?       @map("challenge_id")
+  feeId           String?       @map("fee_id")
+  userId          String?       @map("user_id")
+  date            DateTime?     @db.Date
+  time            DateTime?     @db.Time(6)
+  joinedAt        DateTime?     @map("joined_at")
+  completedAt     DateTime?     @map("completed_at")
+  /// Join requests need an admin's approval. PENDING: waiting; APPROVED: a paid challenge the
+  /// user may now pay for; JOINED: in the challenge; REJECTED: turned down (they may ask again).
+  status          String        @default("JOINED") @db.VarChar(20)
+  requestedAt     DateTime?     @default(now()) @map("requested_at")
+  reviewedAt      DateTime?     @map("reviewed_at")
+  rejectionReason String?       @map("rejection_reason") @db.Text
+  challenge       Challenge?    @relation(fields: [challengeId], references: [id])
+  fee             ChallengeFee? @relation(fields: [feeId], references: [id])
+  user            User?         @relation(fields: [userId], references: [id])
 
   @@index([userId])
   @@index([challengeId])
+  @@index([status, requestedAt])
   @@map("user_challenges")
 }
 

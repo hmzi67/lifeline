@@ -22,6 +22,7 @@ import { getStripeClient } from './paymentController.js';
 import { AppStoreServiceError } from '../services/appStoreService.js';
 import { partialWithoutDefaults } from '../utils/partialWithoutDefaults.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
+import { JOIN_STATUS, type JoinStatus } from '../services/challengeJoin.js';
 
 // ---------------- Types ----------------
 type PaginationQuery = {
@@ -219,9 +220,10 @@ const challengeInclude = {
   challengeExercises: { include: { exercise: true } },
   challengeDiets: { include: { diet: true } },
   challengeFees: true,
-  _count: { select: { userChallenges: true } },
+  // Only members count: join requests waiting for (or refused) approval don't.
+  _count: { select: { userChallenges: { where: { status: JOIN_STATUS.JOINED } } } },
   userChallenges: {
-    where: { user: { profileImage: { not: null } } },
+    where: { status: JOIN_STATUS.JOINED, user: { profileImage: { not: null } } },
     orderBy: { joinedAt: 'desc' as const },
     take: PARTICIPANT_AVATAR_LIMIT,
     select: { user: { select: { profileImage: true } } },
@@ -288,21 +290,27 @@ const toPublicChallenge = <T extends IncludedChallenge>(
   participantAvatars: userChallenges
     .map(uc => uc.user?.profileImage)
     .filter((url): url is string => !!url),
-  isJoined: joinedIds.has(challenge.id),
-  isCompleted: !!joinedIds.get(challenge.id),
+  isJoined: joinedIds.get(challenge.id)?.status === JOIN_STATUS.JOINED,
+  isCompleted: !!joinedIds.get(challenge.id)?.completedAt,
+  // PENDING, APPROVED (paid: may now pay), JOINED, REJECTED, or null if never asked.
+  joinStatus: joinedIds.get(challenge.id)?.status ?? null,
+  joinRejectionReason: joinedIds.get(challenge.id)?.rejectionReason ?? null,
   isNew: !!challenge.createdAt && Date.now() - challenge.createdAt.getTime() < NEW_CHALLENGE_DAYS * 86400000,
 });
 
-/** The viewer's joins among `challengeIds`: challenge id -> when they completed it (null if not yet). */
-type ViewerJoins = Map<string, Date | null>;
+/** The viewer's join requests among `challengeIds`, by challenge id. */
+type ViewerJoins = Map<string, { status: JoinStatus; completedAt: Date | null; rejectionReason: string | null }>;
 
 const joinedChallengeIds = async (viewer: Viewer, challengeIds: string[]): Promise<ViewerJoins> => {
   if (!viewer.userId || challengeIds.length === 0) return new Map();
   const rows = await prisma.userChallenge.findMany({
     where: { userId: viewer.userId, challengeId: { in: challengeIds } },
-    select: { challengeId: true, completedAt: true },
+    select: { challengeId: true, completedAt: true, status: true, rejectionReason: true },
   });
-  return new Map(rows.filter(r => r.challengeId).map(r => [r.challengeId!, r.completedAt] as const));
+  return new Map(rows.filter(r => r.challengeId).map(r => [
+    r.challengeId!,
+    { status: r.status as JoinStatus, completedAt: r.completedAt, rejectionReason: r.rejectionReason },
+  ] as const));
 };
 
 // ---------------- Controllers ----------------
@@ -679,7 +687,7 @@ export const resolveChallengeReports = async (req: Request<{ id: string }>, res:
   }
 };
 
-// Join a challenge (create UserChallenge record)
+// Ask to join a challenge. An admin approves the request; a paid challenge is paid for after that.
 export const joinChallenge = async (
   req: Request<{ id: string }>,
   res: Response
@@ -696,35 +704,129 @@ export const joinChallenge = async (
     const challenge = await prisma.challenge.findUnique({ where: { id: challengeId } });
     if (!challenge || !isChallengeVisible(challenge)) throw new AppError('Challenge not found', 404);
     if (challengePhase(challenge) === 'ended') throw new AppError('This challenge has ended', 400);
-    if (challengePricing(challenge).isPaid) {
-      throw new AppError('This challenge requires payment. Use checkout to join.', 402);
-    }
 
-    // Check if already joined
     const existing = await prisma.userChallenge.findFirst({
       where: { challengeId, userId },
     });
-    if (existing) {
+    if (existing?.status === JOIN_STATUS.JOINED) {
       throw new AppError('You have already joined this challenge', 409);
     }
+    if (existing?.status === JOIN_STATUS.PENDING) {
+      throw new AppError('Your request to join is waiting for approval', 409);
+    }
+    if (existing?.status === JOIN_STATUS.APPROVED) {
+      // Approved for a paid challenge that has since been made free: nothing left to pay.
+      if (!challengePricing(challenge).isPaid) {
+        const joined = await prisma.userChallenge.update({
+          where: { id: existing.id },
+          data: { status: JOIN_STATUS.JOINED, joinedAt: new Date() },
+        });
+        sendResponse(res, 201, { challengeId, joinStatus: joined.status }, 'Successfully joined the challenge');
+        return;
+      }
+      throw new AppError('Your request was approved. Pay the entry fee to join.', 409);
+    }
 
-    const userChallenge = await prisma.userChallenge.create({
-      data: {
-        challengeId,
-        userId,
-        joinedAt: new Date(),
+    // A refused request can be made again.
+    const data = { status: JOIN_STATUS.PENDING, requestedAt: new Date(), reviewedAt: null, rejectionReason: null };
+    const request = existing
+      ? await prisma.userChallenge.update({ where: { id: existing.id }, data })
+      : await prisma.userChallenge.create({ data: { challengeId, userId, ...data } });
+
+    sendResponse(
+      res,
+      201,
+      { challengeId, joinStatus: request.status, requestedAt: request.requestedAt },
+      'Request to join sent. You will be notified once it is approved.',
+    );
+  } catch (err) {
+    handleError(err, res);
+  }
+};
+
+const joinReviewSchema = z.object({
+  action: z.enum(['approve', 'reject']),
+  rejectionReason: optionalText,
+});
+
+// Admin: join requests waiting for review, oldest first.
+export const getPendingJoinRequests = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const page = await prisma.userChallenge.findMany({
+      ...cursorArgs(req.query),
+      where: { status: JOIN_STATUS.PENDING },
+      orderBy: [{ requestedAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+      select: {
+        id: true,
+        requestedAt: true,
+        user: { select: { id: true, username: true, displayName: true, email: true, profileImage: true } },
+        challenge: {
+          select: { id: true, name: true, purpose: true, image: true, entryFee: true, dailyFee: true, durationDays: true },
+        },
       },
-      include: { challenge: true },
     });
+    const { items, nextCursor } = cursorPage(page, req.query);
+    const total = await prisma.userChallenge.count({ where: { status: JOIN_STATUS.PENDING } });
+    sendResponse(res, 200, {
+      requests: items.map(({ challenge, ...request }) => ({
+        ...request,
+        challenge: challenge && {
+          id: challenge.id,
+          name: challenge.name,
+          purpose: challenge.purpose,
+          image: challenge.image,
+          ...challengePricing(challenge),
+        },
+      })),
+      total,
+      nextCursor,
+    });
+  } catch (err) {
+    handleError(err, res);
+  }
+};
 
-    await notifyUser(userId, {
+// Admin: approve or reject a join request and tell the user. An approved free challenge
+// is joined straight away; an approved paid one waits for the user to pay.
+export const reviewJoinRequest = async (req: Request<{ requestId: string }>, res: Response): Promise<void> => {
+  try {
+    const requestId = validateId(req.params.requestId);
+    const { action, rejectionReason } = joinReviewSchema.parse(req.body);
+
+    const request = await prisma.userChallenge.findUnique({ where: { id: requestId }, include: { challenge: true } });
+    if (!request?.challenge || !request.userId) throw new AppError('Join request not found', 404);
+    if (request.status !== JOIN_STATUS.PENDING) throw new AppError('This request has already been reviewed', 409);
+
+    const approved = action === 'approve';
+    const isPaid = challengePricing(request.challenge).isPaid;
+    const status: JoinStatus = !approved ? JOIN_STATUS.REJECTED : isPaid ? JOIN_STATUS.APPROVED : JOIN_STATUS.JOINED;
+    const now = new Date();
+
+    // Only the first review counts if two admins act at once.
+    const { count } = await prisma.userChallenge.updateMany({
+      where: { id: requestId, status: JOIN_STATUS.PENDING },
+      data: {
+        status,
+        reviewedAt: now,
+        rejectionReason: approved ? null : rejectionReason ?? null,
+        ...(status === JOIN_STATUS.JOINED ? { joinedAt: now } : {}),
+      },
+    });
+    if (count === 0) throw new AppError('This request has already been reviewed', 409);
+
+    const name = request.challenge.name ?? 'a challenge';
+    await notifyUser(request.userId, {
       type: 'challenge',
-      title: 'Challenge joined',
-      body: `You joined "${challenge.name ?? 'a challenge'}". Good luck!`,
-      data: { challengeId },
+      title: !approved ? 'Join request declined' : isPaid ? 'Join request approved' : 'Challenge joined',
+      body: !approved
+        ? `Your request to join "${name}" was declined${rejectionReason ? `: ${rejectionReason}` : '.'}`
+        : isPaid
+          ? `Your request to join "${name}" was approved. Pay the entry fee to join.`
+          : `You joined "${name}". Good luck!`,
+      data: { challengeId: request.challenge.id },
     });
 
-    sendResponse(res, 201, userChallenge, 'Successfully joined the challenge');
+    sendResponse(res, 200, { id: requestId, status }, approved ? 'Join request approved' : 'Join request rejected');
   } catch (err) {
     handleError(err, res);
   }
@@ -738,7 +840,7 @@ export const completeChallenge = async (req: Request<{ id: string }>, res: Respo
     const challengeId = validateId(req.params.id);
 
     const userChallenge = await prisma.userChallenge.findFirst({
-      where: { userId, challengeId },
+      where: { userId, challengeId, status: JOIN_STATUS.JOINED },
       include: { challenge: true },
     });
     if (!userChallenge?.challenge) throw new AppError('Join this challenge before completing it', 404);

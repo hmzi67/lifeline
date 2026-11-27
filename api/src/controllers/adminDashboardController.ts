@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
+import { JOIN_STATUS } from '../services/challengeJoin.js';
 
 // Simple in-memory cache (60s TTL)
 let cachedData: any = null;
@@ -68,7 +69,7 @@ export const getDashboardData = async (req: Request, res: Response) => {
           },
         },
       }),
-      prisma.userChallenge.count(),
+      prisma.userChallenge.count({ where: { status: JOIN_STATUS.JOINED } }),
       prisma.referralCode.count(),
       prisma.couponCode.count(),
     ]);

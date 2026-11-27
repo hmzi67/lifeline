@@ -63,21 +63,24 @@ const ApprovalBadge: React.FC<{ status: string }> = ({ status }) => {
 
 // ── Reject modal ──────────────────────────────────────────────────────────────
 const RejectModal: React.FC<{
-    challenge: Challenge;
+    /** What is being rejected, shown in quotes unless `subject` is given. */
+    challenge?: Challenge;
+    title?: string;
+    subject?: string;
     onConfirm: (reason: string) => void;
     onCancel: () => void;
     loading: boolean;
-}> = ({ challenge, onConfirm, onCancel, loading }) => {
+}> = ({ challenge, title = 'Reject Challenge', subject, onConfirm, onCancel, loading }) => {
     const [reason, setReason] = useState('');
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
             <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
                 <div className="flex items-center gap-3 mb-4">
                     <div className="p-2 bg-red-100 rounded-xl"><XCircle className="w-5 h-5 text-red-600" /></div>
-                    <h3 className="text-xl font-bold text-gray-900">Reject Challenge</h3>
+                    <h3 className="text-xl font-bold text-gray-900">{title}</h3>
                 </div>
                 <p className="text-sm text-gray-600 mb-4">
-                    Rejecting <span className="font-semibold">&ldquo;{challenge.name}&rdquo;</span>. Optionally provide a reason.
+                    Rejecting <span className="font-semibold">{subject ?? <>&ldquo;{challenge?.name}&rdquo;</>}</span>. Optionally provide a reason.
                 </p>
                 <textarea
                     value={reason}
@@ -302,6 +305,153 @@ const ApprovalRequestsTab: React.FC = () => {
     );
 };
 
+// ── Join Requests Tab ─────────────────────────────────────────────────────────
+interface JoinRequest {
+    id: string;
+    requestedAt: string | null;
+    user: { id: string; username: string | null; displayName: string | null; email: string; profileImage: string | null } | null;
+    challenge: { id: string; name: string | null; purpose: string | null; image: string | null; isPaid: boolean; price: number } | null;
+}
+
+const JoinRequestsTab: React.FC<{ onChange: () => void }> = ({ onChange }) => {
+    const [requests, setRequests] = useState<JoinRequest[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [actionLoading, setActionLoading] = useState<string | null>(null);
+    const [rejecting, setRejecting] = useState<JoinRequest | null>(null);
+
+    const fetchRequests = useCallback(async () => {
+        setLoading(true);
+        setError('');
+        try {
+            const res = await api.get('/challenges/join-requests/pending', { params: { limit: 100 } });
+            const data = res.data?.data;
+            setRequests(Array.isArray(data?.requests) ? data.requests : []);
+        } catch (err: any) {
+            setError(handleApiError(err));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => { fetchRequests(); }, [fetchRequests]);
+
+    const review = async (request: JoinRequest, action: 'approve' | 'reject', rejectionReason?: string) => {
+        setActionLoading(request.id);
+        try {
+            await api.patch(`/challenges/join-requests/${request.id}`, { action, rejectionReason });
+            setRejecting(null);
+            fetchRequests();
+            onChange();
+        } catch (err: any) {
+            alert(handleApiError(err));
+        } finally {
+            setActionLoading(null);
+        }
+    };
+
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center min-h-[300px]">
+                <div className="text-center space-y-3">
+                    <Loader2 className="w-10 h-10 animate-spin text-yellow-500 mx-auto" />
+                    <p className="text-gray-500">Loading join requests…</p>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <>
+            {rejecting && (
+                <RejectModal
+                    title="Decline Join Request"
+                    subject={`${rejecting.user?.displayName || rejecting.user?.username || rejecting.user?.email || 'This user'} joining “${rejecting.challenge?.name ?? 'this challenge'}”`}
+                    onConfirm={(reason) => review(rejecting, 'reject', reason)}
+                    onCancel={() => setRejecting(null)}
+                    loading={actionLoading === rejecting.id}
+                />
+            )}
+
+            {error && (
+                <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3">
+                    <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0" />
+                    <p className="text-sm font-medium text-red-600">{error}</p>
+                </div>
+            )}
+
+            {requests.length === 0 ? (
+                <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-200 rounded-2xl p-12 text-center">
+                    <CheckCircle className="w-16 h-16 text-green-400 mx-auto mb-4" />
+                    <p className="text-gray-700 text-lg font-semibold">All caught up!</p>
+                    <p className="text-gray-500 text-sm mt-1">No one is waiting to join a challenge right now.</p>
+                </div>
+            ) : (
+                <div className="space-y-3">
+                    {requests.map(request => {
+                        const isActioning = actionLoading === request.id;
+                        const who = request.user?.displayName || request.user?.username || request.user?.email || 'Deleted user';
+                        return (
+                            <div key={request.id} className="bg-white border border-gray-200 rounded-2xl shadow-sm p-5 flex items-center justify-between gap-4">
+                                <div className="flex items-center gap-4 min-w-0 flex-1">
+                                    {request.user?.profileImage ? (
+                                        <img src={request.user.profileImage} alt="" className="w-11 h-11 rounded-full object-cover flex-shrink-0" />
+                                    ) : (
+                                        <div className="w-11 h-11 rounded-full bg-gradient-to-br from-yellow-100 to-orange-100 flex items-center justify-center flex-shrink-0">
+                                            <User className="w-5 h-5 text-orange-600" />
+                                        </div>
+                                    )}
+                                    <div className="min-w-0">
+                                        <p className="font-semibold text-gray-900 truncate">
+                                            {who}
+                                            {request.user?.email && who !== request.user.email && (
+                                                <span className="font-normal text-gray-500 text-sm"> · {request.user.email}</span>
+                                            )}
+                                        </p>
+                                        <p className="text-sm text-gray-600 truncate">
+                                            wants to join <span className="font-medium text-gray-900">{request.challenge?.name ?? '—'}</span>
+                                            {request.challenge && (
+                                                <span className={`ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
+                                                    ${request.challenge.isPaid ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-700'}`}>
+                                                    {request.challenge.isPaid ? `$${request.challenge.price} · pays after approval` : 'Free'}
+                                                </span>
+                                            )}
+                                        </p>
+                                        {request.requestedAt && (
+                                            <p className="text-xs text-gray-400 mt-0.5">Requested {new Date(request.requestedAt).toLocaleString()}</p>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                    <Button
+                                        size="sm"
+                                        onClick={() => review(request, 'approve')}
+                                        disabled={isActioning}
+                                        className="bg-green-600 hover:bg-green-700 text-white gap-1.5"
+                                    >
+                                        {isActioning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle className="w-3.5 h-3.5" />}
+                                        Approve
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => setRejecting(request)}
+                                        disabled={isActioning}
+                                        className="border-red-300 text-red-600 hover:bg-red-50 gap-1.5"
+                                    >
+                                        <XCircle className="w-3.5 h-3.5" />
+                                        Decline
+                                    </Button>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </>
+    );
+};
+
 // ── Reports Tab ───────────────────────────────────────────────────────────────
 interface ReportedChallenge {
     challenge: {
@@ -465,7 +615,7 @@ const ReportsTab: React.FC<{ onChange: () => void }> = ({ onChange }) => {
 
 // ── Main Component ────────────────────────────────────────────────────────────
 const ChallengeComponent: React.FC = () => {
-    const [activeTab, setActiveTab] = useState<'challenges' | 'approvals' | 'reports'>('challenges');
+    const [activeTab, setActiveTab] = useState<'challenges' | 'approvals' | 'joins' | 'reports'>('challenges');
     const [challenges, setChallenges] = useState<Challenge[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -473,11 +623,13 @@ const ChallengeComponent: React.FC = () => {
     const [editingChallenge, setEditingChallenge] = useState<Challenge | null>(null);
     const [pendingCount, setPendingCount] = useState(0);
     const [reportCount, setReportCount] = useState(0);
+    const [joinRequestCount, setJoinRequestCount] = useState(0);
 
     useEffect(() => {
         fetchChallenges();
         fetchPendingCount();
         fetchReportCount();
+        fetchJoinRequestCount();
     }, []);
 
     const fetchChallenges = async () => {
@@ -507,6 +659,14 @@ const ChallengeComponent: React.FC = () => {
             const res = await api.get('/challenges/approvals/pending');
             const data = res.data?.data;
             if (data) setPendingCount(data.total ?? data.challenges?.length ?? 0);
+        } catch { /* silent */ }
+    };
+
+    const fetchJoinRequestCount = async () => {
+        try {
+            const res = await api.get('/challenges/join-requests/pending', { params: { limit: 1 } });
+            const data = res.data?.data;
+            if (data) setJoinRequestCount(data.total ?? data.requests?.length ?? 0);
         } catch { /* silent */ }
     };
 
@@ -723,6 +883,23 @@ const ChallengeComponent: React.FC = () => {
                     )}
                 </button>
                 <button
+                    onClick={() => { setActiveTab('joins'); fetchJoinRequestCount(); }}
+                    className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 flex items-center gap-2 relative
+                        ${activeTab === 'joins'
+                            ? 'bg-gradient-to-r from-yellow-400 to-orange-400 text-white shadow-md'
+                            : 'text-gray-600 hover:bg-gray-50'
+                        }`}
+                >
+                    <User className="w-4 h-4" />
+                    Join Requests
+                    {joinRequestCount > 0 && (
+                        <span className={`inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full text-xs font-bold
+                            ${activeTab === 'joins' ? 'bg-white text-orange-500' : 'bg-orange-500 text-white'}`}>
+                            {joinRequestCount}
+                        </span>
+                    )}
+                </button>
+                <button
                     onClick={() => { setActiveTab('reports'); fetchReportCount(); }}
                     className={`px-5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 flex items-center gap-2 relative
                         ${activeTab === 'reports'
@@ -769,6 +946,19 @@ const ChallengeComponent: React.FC = () => {
                         submitLabel={editingChallenge ? 'Update' : 'Create'}
                     />
                 </>
+            ) : activeTab === 'joins' ? (
+                <div className="bg-white rounded-2xl shadow-lg p-8">
+                    <div className="flex items-center gap-4 mb-8">
+                        <div className="p-3 bg-gradient-to-r from-yellow-100 to-orange-100 rounded-xl">
+                            <User className="w-6 h-6 text-orange-600" />
+                        </div>
+                        <div>
+                            <h2 className="text-3xl font-bold text-gray-900">Join Requests</h2>
+                            <p className="text-gray-500">Users who asked to join a challenge. Paid challenges are paid for after you approve.</p>
+                        </div>
+                    </div>
+                    <JoinRequestsTab onChange={() => { fetchJoinRequestCount(); fetchChallenges(); }} />
+                </div>
             ) : activeTab === 'reports' ? (
                 <div className="bg-white rounded-2xl shadow-lg p-8">
                     <div className="flex items-center gap-4 mb-8">

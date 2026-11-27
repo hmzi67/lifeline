@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { DEFAULT_WATER_GOAL_UNIT, getDefaultWaterGoalAmount } from '../utils/waterGoal.js';
 import { config } from '../config/index.js';
+import { JOIN_STATUS } from '../services/challengeJoin.js';
 
 const DEFAULT_WATER_GOAL_ML = 2500;
 
@@ -535,9 +536,9 @@ export const getUserChallengeProgress = async (req: Request, res: Response) => {
       });
     }
 
-    // Get all challenges the user has joined
+    // Get all challenges the user has joined (not requests still waiting for approval)
     const userChallenges = await prisma.userChallenge.findMany({
-      where: { userId },
+      where: { userId, status: JOIN_STATUS.JOINED },
       include: {
         challenge: {
           include: {
@@ -706,9 +707,9 @@ export const getProgressSummary = async (req: Request, res: Response) => {
         },
       }),
 
-      // User challenges
+      // User challenges (joined, not requests still waiting for approval)
       prisma.userChallenge.findMany({
-        where: { userId },
+        where: { userId, status: JOIN_STATUS.JOINED },
         include: {
           challenge: true,
         },

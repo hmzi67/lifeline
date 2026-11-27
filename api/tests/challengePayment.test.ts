@@ -10,7 +10,7 @@ const mockPrisma: any = {
     findFirst: jest.fn(),
     findMany: jest.fn(),
   },
-  userChallenge: { findFirst: jest.fn(), create: jest.fn(), deleteMany: jest.fn() },
+  userChallenge: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), deleteMany: jest.fn() },
   $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(mockPrisma)),
 };
 
@@ -74,7 +74,8 @@ let fees: any[];
 beforeEach(() => {
   fees = [];
   mockPrisma.challenge.findUnique.mockResolvedValue(openChallenge());
-  mockPrisma.userChallenge.findFirst.mockResolvedValue(null);
+  // Paying completes a join request an admin has approved.
+  mockPrisma.userChallenge.findFirst.mockResolvedValue({ id: 'uc-1', status: 'APPROVED' });
   mockPrisma.challengeFee.create.mockImplementation(async ({ data }: any) => {
     const fee = { id: `fee-${fees.length + 1}`, providerReference: null, createdAt: new Date(), ...data };
     fees.push(fee);
@@ -105,6 +106,7 @@ beforeEach(() => {
       && f.method === where.method && f.status === where.status) ?? null,
   );
   mockPrisma.userChallenge.create.mockReset();
+  mockPrisma.userChallenge.update.mockReset();
   mockPrisma.userChallenge.deleteMany.mockReset().mockResolvedValue({ count: 1 });
   mockNotifyUser.mockReset();
   mockGetOrCreateAppAccountToken.mockResolvedValue('token-user-1');
@@ -162,15 +164,21 @@ describe('Stripe checkout', () => {
     expect(fees[0]).toMatchObject({ status: 'PENDING', providerReference: 'pi_1', amount: 7 });
   });
 
-  it('refuses free, pending-review and already-joined challenges', async () => {
+  it('refuses free, pending-review and already-joined challenges, and joins not yet approved', async () => {
     mockPrisma.challenge.findUnique.mockResolvedValueOnce(openChallenge({ dailyFee: null }));
     await expect(startStripeCheckout(stripe as any, 'challenge-1', 'user-1')).rejects.toMatchObject({ statusCode: 400 });
 
     mockPrisma.challenge.findUnique.mockResolvedValueOnce(openChallenge({ approvalStatus: 'PENDING' }));
     await expect(startStripeCheckout(stripe as any, 'challenge-1', 'user-1')).rejects.toMatchObject({ statusCode: 404 });
 
-    mockPrisma.userChallenge.findFirst.mockResolvedValueOnce({ id: 'uc-1' });
+    mockPrisma.userChallenge.findFirst.mockResolvedValueOnce({ id: 'uc-1', status: 'JOINED' });
     await expect(startStripeCheckout(stripe as any, 'challenge-1', 'user-1')).rejects.toMatchObject({ statusCode: 409 });
+
+    mockPrisma.userChallenge.findFirst.mockResolvedValueOnce({ id: 'uc-1', status: 'PENDING' });
+    await expect(startStripeCheckout(stripe as any, 'challenge-1', 'user-1')).rejects.toMatchObject({ statusCode: 403 });
+
+    mockPrisma.userChallenge.findFirst.mockResolvedValueOnce(null);
+    await expect(startStripeCheckout(stripe as any, 'challenge-1', 'user-1')).rejects.toMatchObject({ statusCode: 403 });
   });
 
   it('joins once after a verified payment, even when the webhook also arrives', async () => {
@@ -182,8 +190,11 @@ describe('Stripe checkout', () => {
     await handleChallengePaymentIntent(succeeded as any);
 
     expect(fees[0].status).toBe('PAID');
-    expect(mockPrisma.userChallenge.create).toHaveBeenCalledTimes(1);
-    expect(mockPrisma.userChallenge.create.mock.calls[0][0].data).toMatchObject({ userId: 'user-1', feeId: 'fee-1' });
+    expect(mockPrisma.userChallenge.update).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.userChallenge.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'uc-1' },
+      data: { status: 'JOINED', feeId: 'fee-1' },
+    });
   });
 
   it('does not join on an unfinished or under-paid intent, or for another user', async () => {
@@ -196,7 +207,7 @@ describe('Stripe checkout', () => {
     await expect(confirmStripeCheckout(stripe as any, 'challenge-1', 'user-1', 'pi_1')).rejects.toMatchObject({ statusCode: 400 });
 
     await expect(confirmStripeCheckout(stripe as any, 'challenge-1', 'user-2', 'pi_1')).rejects.toMatchObject({ statusCode: 404 });
-    expect(mockPrisma.userChallenge.create).not.toHaveBeenCalled();
+    expect(mockPrisma.userChallenge.update).not.toHaveBeenCalled();
   });
 
   it('leaves subscription payments to the existing webhook handling', async () => {
@@ -225,7 +236,7 @@ describe('App Store purchase', () => {
     await recordApplePurchase('user-1', 'jws');
 
     expect(fees[0]).toMatchObject({ status: 'PAID', providerReference: 'tx-1' });
-    expect(mockPrisma.userChallenge.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.userChallenge.update).toHaveBeenCalledTimes(1);
   });
 
   it('treats a redelivered transaction as already recorded', async () => {
@@ -234,7 +245,7 @@ describe('App Store purchase', () => {
     await recordApplePurchase('user-1', 'jws');
     await recordApplePurchase('user-1', 'jws');
 
-    expect(mockPrisma.userChallenge.create).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.userChallenge.update).toHaveBeenCalledTimes(1);
   });
 
   it('rejects purchases from another account or for non-challenge products', async () => {
@@ -244,7 +255,7 @@ describe('App Store purchase', () => {
     mockVerifySignedTransaction.mockResolvedValueOnce(transaction({ productId: 'lifeline_vip_monthly' }));
     await expect(recordApplePurchase('user-1', 'jws')).rejects.toMatchObject({ statusCode: 400 });
 
-    expect(mockPrisma.userChallenge.create).not.toHaveBeenCalled();
+    expect(mockPrisma.userChallenge.update).not.toHaveBeenCalled();
   });
 
   it('keeps a paid purchase that no challenge is waiting for, and tells the user', async () => {
@@ -254,7 +265,7 @@ describe('App Store purchase', () => {
     const first = await recordApplePurchase('user-1', 'jws');
 
     expect(first).toMatchObject({ status: 'UNMATCHED', providerReference: 'tx-orphan', amount: 7 });
-    expect(mockPrisma.userChallenge.create).not.toHaveBeenCalled();
+    expect(mockPrisma.userChallenge.update).not.toHaveBeenCalled();
     expect(mockNotifyUser).toHaveBeenCalledTimes(1);
 
     // Redelivered: answered the same way, without a second record or message.
@@ -279,7 +290,7 @@ describe('App Store purchase', () => {
     mockVerifySignedTransaction.mockResolvedValue(transaction({ revocationDate: Date.now() }));
 
     await expect(recordApplePurchase('user-1', 'jws')).resolves.toMatchObject({ status: 'REFUNDED' });
-    expect(mockPrisma.userChallenge.create).not.toHaveBeenCalled();
+    expect(mockPrisma.userChallenge.update).not.toHaveBeenCalled();
     expect(fees[0].status).toBe('PENDING');
   });
 

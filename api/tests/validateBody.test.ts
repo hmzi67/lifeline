@@ -47,7 +47,7 @@ describe('validateBody', () => {
 // below: handlers that parse the body with their own zod schema, and routes with no body.
 const OWN_SCHEMA = [
   'login', 'signup', 'submitChallenge', 'recordChallengeApplePurchase', 'createChallenge', 'updateChallenge',
-  'setChallengeContent', 'startChallengeCheckout', 'confirmChallengeCheckout', 'reviewChallenge',
+  'setChallengeContent', 'startChallengeCheckout', 'confirmChallengeCheckout', 'reviewChallenge', 'reviewJoinRequest',
   'reportChallenge', 'resolveChallengeReports', 'addExerciseToChallenge', 'addMultipleExercisesToChallenge',
   'validateCoupon', 'createCoupon', 'updateCoupon', 'validateReferralCode', 'createReferralCode',
   'updateReferralCode', 'createPricingPlan', 'updatePricingPlan', 'createSubscriptionPayment',
