@@ -39,7 +39,13 @@ export const medicationAdherence = async (userId: string, days: number, today: s
   for (const medication of medications) {
     if (medication.frequency?.toLowerCase().includes('needed')) continue;
     const added = medication.addedAt ? new Date(dayKey(medication.addedAt)) : start;
+    const frequency = medication.frequency?.trim().toLowerCase();
     for (let t = Math.max(start.getTime(), added.getTime()); t < end.getTime(); t += DAY_MS) {
+      // Weekly and every-other-day medicines are only due on their days (counted from the day
+      // they were added), so the days in between are not missed doses.
+      const sinceAdded = Math.round((t - added.getTime()) / DAY_MS);
+      if (frequency === 'weekly' && sinceAdded % 7 !== 0) continue;
+      if (frequency === 'every other day' && sinceAdded % 2 !== 0) continue;
       if (!recorded.has(`${medication.id}:${dayKey(new Date(t))}`)) missed += 1;
     }
   }

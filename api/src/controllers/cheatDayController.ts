@@ -3,6 +3,7 @@ import { Request, Response } from 'express';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { getMediaCategory } from '../middleware/upload.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
+import { cheatDayEligibility } from '../services/cheatDayEligibility.js';
 
 // Get all cheat days for a user
 export const getUserCheatDays = async (req: Request, res: Response): Promise<void> => {
@@ -133,6 +134,24 @@ export const logCheatDay = async (req: Request, res: Response): Promise<void> =>
       res.status(404).json({
         success: false,
         message: 'User not found'
+      });
+      return;
+    }
+
+    // A cheat day is earned by following the diet plan for a week; until then nothing is logged.
+    const day = typeof req.body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date)
+      ? req.body.date
+      : new Date().toISOString().slice(0, 10);
+    const eligibility = await cheatDayEligibility(userId, day);
+    if (!eligibility.eligible) {
+      const daysToGo = Math.max(eligibility.required - eligibility.streakDays, 0);
+      res.status(403).json({
+        success: false,
+        code: 'CHEAT_DAY_LOCKED',
+        message: eligibility.hasActivePlan
+          ? `Follow your diet plan for ${daysToGo} more day${daysToGo === 1 ? '' : 's'} to unlock your cheat day.`
+          : 'Start a diet plan to earn a cheat day.',
+        data: eligibility,
       });
       return;
     }

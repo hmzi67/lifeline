@@ -46,6 +46,16 @@ describe('medication adherence', () => {
     mockPrisma.medicationIntake.findMany.mockResolvedValue([]);
     expect((await medicationAdherence('user-1', 30, '2026-10-22')).missed).toBe(0);
   });
+
+  it('counts weekly and every-other-day medications as missed only on their days', async () => {
+    mockPrisma.medication.findMany.mockResolvedValue([
+      { id: 'weekly', frequency: 'Weekly', addedAt: new Date('2026-10-01') },
+      { id: 'alt', frequency: 'Every other day', addedAt: new Date('2026-10-15') },
+    ]);
+    mockPrisma.medicationIntake.findMany.mockResolvedValue([]);
+    // Weekly due 1, 8, 15 Oct (22 is today); every other day due 15, 17, 19, 21 Oct.
+    expect((await medicationAdherence('user-1', 30, '2026-10-22')).missed).toBe(7);
+  });
 });
 
 describe('recording a dose', () => {

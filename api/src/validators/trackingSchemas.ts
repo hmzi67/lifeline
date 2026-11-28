@@ -13,6 +13,8 @@ export const cheatDayBody = z.object({
   protein: numeric,
   carbs: numeric,
   fat: numeric,
+  /** The user's local day (YYYY-MM-DD) the meal is for; decides whether a cheat day is earned. */
+  date: dateText,
 });
 
 export const dietMealLogBody = z.object({
