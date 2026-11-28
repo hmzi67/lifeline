@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
 import { dropJobDraft, dropUnusedDraftExercises } from './batchService.js';
-import { JOB_STATUS, LIMITS, MediaSource, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
+import { goalText, JOB_STATUS, LIMITS, MediaSource, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
 import { describeDietPlan, dietToolDefinitions, loadMealTypes, runDietTool, saveRejectedDietPlan } from './dietTools.js';
 import { cuisineName, dietRulebook } from './dietRules.js';
 import {
@@ -144,7 +144,7 @@ ${await exerciseCatalogText(state)}`;
   }
   const mealTypes = (await loadMealTypes(state)).map(t => t.name);
   return `Create plan ${spec.position} of ${spec.of} in this batch (variant ${spec.variant} of this combination, so make it distinct).
-Goal: ${spec.goal}
+Goal: ${goalText(spec.goal)}
 Diet type: ${spec.dietType}
 Daily calories: ${spec.caloriesPerDay ?? defaultCalories(spec.goal)} (each day within 10%)
 Daily targets: ${targetsText(macroTargets(spec.goal, spec.dietType))}. Our code fine-tunes portions toward these on every save, but your dishes must make them reachable (e.g. a protein dish at most meals for a high-protein plan).

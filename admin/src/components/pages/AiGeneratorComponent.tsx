@@ -39,6 +39,8 @@ const GOAL_LABELS: Record<string, string> = {
     weight_loss: 'Lose weight',
     weight_gain: 'Gain weight',
     build_muscle: 'Build muscle',
+    modify_diet: 'Modify diet',
+    manage_stress: 'Manage stress',
 };
 
 type LogStep = NonNullable<GenerationJob['log']>[number];

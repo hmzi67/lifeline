@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
 import { RetryJobError } from './batchService.js';
-import { JOB_STATUS, MediaSource, OPEN_JOB_STATUSES, ReviewData, withOpenProblems } from './constants.js';
+import { goalText, JOB_STATUS, MediaSource, OPEN_JOB_STATUSES, ReviewData, withOpenProblems } from './constants.js';
 import { cuisineName, dietRulebook } from './dietRules.js';
 import { fitAndCheckDays, nutritionSourcesOf, recipeText } from './dietTools.js';
 import { macroTargets, targetsText } from './macros.js';
@@ -50,7 +50,7 @@ export const mealBrief = (
   context: { problems: string[]; otherMeals: string[]; note?: string },
 ) => {
   const old = day.meals[index];
-  return `Plan: goal ${spec.goal}, diet type ${spec.dietType}, ${spec.caloriesPerDay ?? defaultCalories(spec.goal)} kcal a day.
+  return `Plan: goal ${goalText(spec.goal)}, diet type ${spec.dietType}, ${spec.caloriesPerDay ?? defaultCalories(spec.goal)} kcal a day.
 Daily targets: ${targetsText(macroTargets(spec.goal, spec.dietType))}.
 ${dietRulebook(spec.dietType, spec.cuisine)}
 ${spec.brief ? `Admin's notes for the plan: ${spec.brief}\n` : ''}

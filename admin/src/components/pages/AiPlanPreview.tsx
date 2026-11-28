@@ -6,7 +6,13 @@ import { aiGeneratorService, type DietPreview, type ExercisePreview, type PlanPr
 
 type MediaTarget = 'plan' | 'meal' | 'exercise';
 
-const GOAL_LABELS: Record<string, string> = { weight_loss: 'Lose weight', weight_gain: 'Gain weight', build_muscle: 'Build muscle' };
+const GOAL_LABELS: Record<string, string> = {
+    weight_loss: 'Lose weight',
+    weight_gain: 'Gain weight',
+    build_muscle: 'Build muscle',
+    modify_diet: 'Modify diet',
+    manage_stress: 'Manage stress',
+};
 const capital = (value: string | null) => (value ? value[0].toUpperCase() + value.slice(1) : value);
 
 /** Full-size view of a picture or video, opened by clicking its thumbnail. */

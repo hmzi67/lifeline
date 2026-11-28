@@ -31,8 +31,19 @@ export type JobStatus = (typeof JOB_STATUS)[keyof typeof JOB_STATUS];
 export const OPEN_JOB_STATUSES: string[] = [JOB_STATUS.queued, JOB_STATUS.running];
 
 /** Choices the admin form offers; they match the app's onboarding options. */
-/** Same keys as DIET_PLAN_GOALS in dietPlanController (the app matches a user's goal against them). */
-export const DIET_GOALS = ['weight_loss', 'weight_gain', 'build_muscle'] as const;
+/** Keys from PLAN_GOALS (utils/planGoals.ts); a published plan keeps its goal, and the app lists it for that goal. */
+export const DIET_GOALS = ['weight_loss', 'weight_gain', 'build_muscle', 'modify_diet', 'manage_stress'] as const;
+
+/** What the two goals without a calorie direction ask of a plan (they get 2200 kcal and the default macros). */
+const GOAL_BRIEFS: Record<string, string> = {
+  modify_diet:
+    'healthier everyday eating at maintenance calories: balanced home meals with more vegetables, fruit, whole grains and pulses, and less fried food, sugar and refined flour',
+  manage_stress:
+    'regular, steady meals at maintenance calories that keep energy even through the day: whole grains, pulses, nuts, seeds, leafy greens, yoghurt, and oily fish where the diet type allows it, with little caffeine, sugar or fried food. Describe the plan as supporting a calm daily routine and make no medical claims',
+};
+
+/** A goal as the model reads it: the key, plus what it means for the goals whose key doesn't say. */
+export const goalText = (goal: string) => (GOAL_BRIEFS[goal] ? `${goal} (${GOAL_BRIEFS[goal]})` : goal);
 export const DIET_TYPES = [
   'Traditional',
   'Vegetarian',
