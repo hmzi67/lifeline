@@ -45,7 +45,7 @@ const createResponse = (): MockResponse => {
   return response;
 };
 
-const body = { email: 'a@example.test', name: 'New Name', password: 'a-long-password-1' };
+const body = { email: 'a@example.test', name: 'New Name', password: 'a-long-password' };
 
 const existing = (overrides: Record<string, unknown>) => ({
   id: 'old-user',
@@ -91,5 +91,19 @@ describe('signup with an email that already has an account', () => {
     expect(res.body.message).toBe('User with this email already exists');
     expect(mockPrisma.user.update).not.toHaveBeenCalled();
     expect(mockPrisma.refreshToken.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('password length at sign-up', () => {
+  it.each([
+    ['Short1!', 'Password must be at least 8 characters long'],
+    ['Seventeen-chars-1', 'Password must be at most 16 characters long'],
+  ])('refuses %p with the reason', async (password, message) => {
+    const res = createResponse();
+    await signup({ body: { ...body, password } } as any, res as any);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.errors).toEqual([{ field: 'password', message }]);
+    expect(mockPrisma.user.create).not.toHaveBeenCalled();
   });
 });

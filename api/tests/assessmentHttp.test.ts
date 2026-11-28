@@ -205,7 +205,7 @@ describe('Security expectations: failures are reproducible findings', () => {
   it('SEC-04 revokes refresh sessions when a profile password changes', async () => {
     user.password = await require('bcryptjs').hash('Synthetic-old-password!', 4);
     const response = await call('/api/user/profile/synthetic-user', {
-      method: 'PUT', body: JSON.stringify({ password: 'Synthetic-password-2026!', currentPassword: 'Synthetic-old-password!' }),
+      method: 'PUT', body: JSON.stringify({ password: 'Synthetic-pw-26!', currentPassword: 'Synthetic-old-password!' }),
     });
     expect(response.status).toBe(200);
     expect(mockPrisma.refreshToken.deleteMany).toHaveBeenCalled();

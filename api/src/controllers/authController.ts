@@ -18,7 +18,7 @@ import {
   verifyAppleIdentityToken,
 } from '../services/appleIdentityService.js';
 import { encryptAppleToken, exchangeAppleAuthorizationCode } from '../services/appleTokenService.js';
-import { PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT } from '../utils/passwordPolicy.js';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_TOO_LONG, PASSWORD_TOO_SHORT, passwordLengthProblem } from '../utils/passwordPolicy.js';
 import { isAdminOnMobile, MOBILE_ADMIN_DENIAL } from '../utils/adminRole.js';
 
 
@@ -40,7 +40,7 @@ const signupSchema = z.object({
   email: z.string().email('Please provide a valid email address'),
   username: z.string().min(1, 'Username is required').optional(),
   name: z.string().min(1, 'Name is required').optional(),
-  password: z.string().min(PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT),
+  password: z.string().min(PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT).max(PASSWORD_MAX_LENGTH, PASSWORD_TOO_LONG),
 });
 
 const loginSchema = z.object({
@@ -953,10 +953,11 @@ export const resetPassword = async (req: Request, res: Response) => {
       });
     }
 
-    if (String(newPassword).length < PASSWORD_MIN_LENGTH) {
+    const passwordProblem = passwordLengthProblem(newPassword);
+    if (passwordProblem) {
       return res.status(400).json({
         success: false,
-        message: PASSWORD_TOO_SHORT,
+        message: passwordProblem,
       });
     }
 

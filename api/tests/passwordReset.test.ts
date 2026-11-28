@@ -58,11 +58,16 @@ describe('password reset', () => {
     // Hashes the new password at production bcrypt cost, which can pass 5s in a parallel run.
   }, 30000);
 
-  it('refuses a new password shorter than 12 characters', async () => {
-    const res = createResponse();
-    await resetPassword({ body: { email: 'eve@example.test', otp: '123456', newPassword: 'Short1234!x' } } as any, res);
-    expect(res.statusCode).toBe(400);
-    expect(res.body.message).toBe('Password must be at least 12 characters long');
+  it('refuses a new password shorter than 8 or longer than 16 characters', async () => {
+    for (const [newPassword, message] of [
+      ['Short1!', 'Password must be at least 8 characters long'],
+      ['Seventeen-chars-1', 'Password must be at most 16 characters long'],
+    ]) {
+      const res = createResponse();
+      await resetPassword({ body: { email: 'eve@example.test', otp: '123456', newPassword } } as any, res);
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toBe(message);
+    }
     expect(mockPrisma.user.findFirst).not.toHaveBeenCalled();
   });
 });

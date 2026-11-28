@@ -140,6 +140,19 @@ describe('POST /api/user/push-token', () => {
     }));
   });
 
+  it("takes the phone's token off any other account, in the same transaction", async () => {
+    mockPrisma.appSetting.deleteMany.mockClear();
+    const res = createResponse();
+    await registerPushToken(authed({ pushToken: FCM_TOKEN, platform: 'android' }), res);
+
+    expect(res.statusCode).toBe(200);
+    expect(mockPrisma.appSetting.deleteMany).toHaveBeenCalledWith({
+      where: { key: 'push_token', value: FCM_TOKEN, NOT: { scope: 'user:user-1' } },
+    });
+    const writes = mockPrisma.$transaction.mock.calls.at(-1)[0];
+    expect(writes).toHaveLength(3);
+  });
+
   it('still accepts the Expo token field sent by older app builds', async () => {
     const res = createResponse();
     await registerPushToken(authed({ expoPushToken: EXPO_TOKEN, platform: 'ios' }), res);

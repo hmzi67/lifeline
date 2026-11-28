@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Mail, Lock, Eye, EyeOff, User } from 'lucide-react';
 import {Link} from "react-router-dom";
+import { passwordLengthProblem } from '@/lib/passwordPolicy';
 
 export interface AuthFormProps {
   mode: 'login' | 'signup';
@@ -11,6 +12,8 @@ export interface AuthFormProps {
 
 const AuthForm: React.FC<AuthFormProps> = ({ mode, onSubmit, loading, errors = {} }) => {
   const [showPassword, setShowPassword] = useState(false);
+  // A new password's length, checked here before the server would refuse it.
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -20,6 +23,7 @@ const AuthForm: React.FC<AuthFormProps> = ({ mode, onSubmit, loading, errors = {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
+    if (name === 'password') setPasswordError(null);
     setFormData(prev => ({
       ...prev,
       [name]: type === 'checkbox' ? checked : value,
@@ -29,6 +33,11 @@ const AuthForm: React.FC<AuthFormProps> = ({ mode, onSubmit, loading, errors = {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'signup') {
+      const problem = passwordLengthProblem(formData.password);
+      if (problem) {
+        setPasswordError(problem);
+        return;
+      }
       onSubmit({
         name: formData.name,
         email: formData.email,
@@ -98,9 +107,9 @@ const AuthForm: React.FC<AuthFormProps> = ({ mode, onSubmit, loading, errors = {
           value={formData.password}
           onChange={handleInputChange}
           placeholder="Password"
-          // New passwords need 12+ characters; sign-in must still accept older, shorter ones.
-          minLength={mode === 'signup' ? 12 : undefined}
-          className={`w-full pl-10 pr-12 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-colors ${errors.password ? "border-red-400" : ""}`}
+          // New passwords are checked on submit (8-16 characters); sign-in accepts any length
+          // set under older rules. No maxLength: it would silently cut a pasted password.
+          className={`w-full pl-10 pr-12 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-colors ${passwordError || errors.password ? "border-red-400" : ""}`}
           required
         />
         <button
@@ -115,8 +124,8 @@ const AuthForm: React.FC<AuthFormProps> = ({ mode, onSubmit, loading, errors = {
           )}
         </button>
       </div>
-      {errors.password && (
-        <p className="text-sm text-red-600">{errors.password}</p>
+      {(passwordError || errors.password) && (
+        <p className="text-sm text-red-600">{passwordError || errors.password}</p>
       )}
 
       {/* Remember me */}

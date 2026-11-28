@@ -59,6 +59,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import type { UserProfile } from '@/types/user.types';
+import { isPasswordLengthValid, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 
 const columnHelper = createColumnHelper<UserProfile>();
 
@@ -114,8 +115,8 @@ const UsersComponent: React.FC = () => {
     };
 
     const handleCreateUser = async () => {
-        if (!newUser.email || !newUser.username || newUser.password.length < 12) {
-            return; // Basic validation; the API also requires 12+ character passwords
+        if (!newUser.email || !newUser.username || !isPasswordLengthValid(newUser.password)) {
+            return; // Basic validation; the API refuses passwords outside 8-16 characters too
         }
 
         setIsCreatingUser(true);
@@ -675,7 +676,7 @@ const UsersComponent: React.FC = () => {
                                 </Label>
                                 <Input
                                     type="password"
-                                    placeholder="At least 12 characters"
+                                    placeholder={`${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters`}
                                     value={newUser.password}
                                     onChange={(e) => handleInputChange('password', e.target.value)}
                                     className="mt-1"
@@ -718,7 +719,7 @@ const UsersComponent: React.FC = () => {
                                 size="sm"
                                 className="flex-1 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600"
                                 onClick={handleCreateUser}
-                                disabled={isCreatingUser || !newUser.email || !newUser.username || newUser.password.length < 12}
+                                disabled={isCreatingUser || !newUser.email || !newUser.username || !isPasswordLengthValid(newUser.password)}
                             >
                                 {isCreatingUser ? (
                                     <div className="flex items-center gap-2">
