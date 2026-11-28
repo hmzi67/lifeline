@@ -66,6 +66,7 @@ const stripe = {
   paymentIntents: {
     create: jest.fn(async () => ({ id: 'pi_1', client_secret: 'secret' })),
     retrieve: jest.fn(),
+    cancel: jest.fn(async () => ({})),
   },
 };
 
@@ -179,6 +180,62 @@ describe('Stripe checkout', () => {
 
     mockPrisma.userChallenge.findFirst.mockResolvedValueOnce(null);
     await expect(startStripeCheckout(stripe as any, 'challenge-1', 'user-1')).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  describe('a second checkout for the same challenge', () => {
+    beforeEach(() => {
+      stripe.paymentIntents.create.mockClear();
+      stripe.paymentIntents.cancel.mockClear();
+    });
+
+    it('reuses the unpaid intent instead of creating another charge', async () => {
+      await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+      stripe.paymentIntents.retrieve.mockResolvedValueOnce({
+        id: 'pi_1', status: 'requires_payment_method', amount: 700, client_secret: 'secret',
+      });
+
+      const again = await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+
+      expect(again).toMatchObject({ paymentIntentId: 'pi_1', clientSecret: 'secret' });
+      expect(stripe.paymentIntents.create).toHaveBeenCalledTimes(1);
+      expect(fees).toHaveLength(1);
+    });
+
+    it('joins instead of charging again when the first payment already went through', async () => {
+      await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+      stripe.paymentIntents.retrieve.mockResolvedValueOnce({ id: 'pi_1', status: 'succeeded', amount: 700 });
+
+      const again = await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+
+      expect(again).toEqual({ alreadyPaid: true, amount: 7, currency: 'usd' });
+      expect(stripe.paymentIntents.create).toHaveBeenCalledTimes(1);
+      expect(fees[0].status).toBe('PAID');
+      expect(mockPrisma.userChallenge.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: 'JOINED', feeId: 'fee-1' }),
+      }));
+    });
+
+    it('refuses while the first payment is still processing', async () => {
+      await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+      stripe.paymentIntents.retrieve.mockResolvedValueOnce({ id: 'pi_1', status: 'processing', amount: 700 });
+
+      await expect(startStripeCheckout(stripe as any, 'challenge-1', 'user-1')).rejects.toMatchObject({ statusCode: 409 });
+      expect(stripe.paymentIntents.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('cancels an unpaid intent for an old price and starts a new one', async () => {
+      await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+      stripe.paymentIntents.retrieve.mockResolvedValueOnce({
+        id: 'pi_1', status: 'requires_payment_method', amount: 500, client_secret: 'secret',
+      });
+      stripe.paymentIntents.create.mockResolvedValueOnce({ id: 'pi_2', client_secret: 'secret-2' });
+
+      const again = await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+
+      expect(stripe.paymentIntents.cancel).toHaveBeenCalledWith('pi_1');
+      expect(fees[0].status).toBe('FAILED');
+      expect(again).toMatchObject({ paymentIntentId: 'pi_2' });
+    });
   });
 
   it('joins once after a verified payment, even when the webhook also arrives', async () => {

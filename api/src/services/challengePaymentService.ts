@@ -164,14 +164,59 @@ const refundFee = async (feeId: string) => {
 
 // ---------------------------------------------------------------- Stripe (Android)
 
-export const startStripeCheckout = async (stripe: Stripe, challengeId: string, userId: string) => {
+// Stripe states in which the customer can still pay an intent, so a new checkout can reuse it.
+const PAYABLE_INTENT_STATES = new Set<Stripe.PaymentIntent.Status>([
+  'requires_payment_method',
+  'requires_confirmation',
+  'requires_action',
+]);
+
+export type StripeCheckout =
+  | { clientSecret: string | null; paymentIntentId: string; amount: number; currency: 'usd' }
+  /** An earlier checkout for this challenge was already paid; the user has now been joined. */
+  | { alreadyPaid: true; amount: number; currency: 'usd' };
+
+export const startStripeCheckout = async (
+  stripe: Stripe,
+  challengeId: string,
+  userId: string,
+): Promise<StripeCheckout> => {
   const { challenge, pricing } = await loadPayableChallenge(challengeId, userId);
+  const amountCents = Math.round(pricing.price * 100);
+
+  // One open payment per user and challenge. A second checkout (a retry after the app lost
+  // its confirm call, or a double tap) must never charge the card a second time.
+  const open = await prisma.challengeFee.findFirst({
+    where: { userId, challengeId, method: 'stripe', status: 'PENDING' },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (open?.providerReference) {
+    const intent = await stripe.paymentIntents.retrieve(open.providerReference);
+    if (intent.status === 'succeeded' && intent.amount === Math.round(Number(open.amount) * 100)) {
+      await finalizeFee(open.id);
+      return { alreadyPaid: true, amount: Number(open.amount), currency: 'usd' };
+    }
+    if (intent.status === 'processing') {
+      throw new ChallengePaymentError(
+        'Your payment for this challenge is still being processed. You will be added once it goes through.',
+        409,
+      );
+    }
+    if (PAYABLE_INTENT_STATES.has(intent.status) && intent.amount === amountCents) {
+      return { clientSecret: intent.client_secret, paymentIntentId: intent.id, amount: pricing.price, currency: 'usd' };
+    }
+    // Cancelled, or the price has changed since: retire it so it can never be confirmed later.
+    if (PAYABLE_INTENT_STATES.has(intent.status)) {
+      await stripe.paymentIntents.cancel(intent.id).catch(() => undefined);
+    }
+    await prisma.challengeFee.updateMany({ where: { id: open.id, status: 'PENDING' }, data: { status: 'FAILED' } });
+  }
 
   const fee = await prisma.challengeFee.create({
     data: { userId, challengeId, amount: pricing.price, method: 'stripe', status: 'PENDING' },
   });
   const intent = await stripe.paymentIntents.create({
-    amount: Math.round(pricing.price * 100),
+    amount: amountCents,
     currency: 'usd',
     // Card only, like subscriptions; Stripe would otherwise offer every wallet enabled in the Dashboard.
     payment_method_types: ['card'],
