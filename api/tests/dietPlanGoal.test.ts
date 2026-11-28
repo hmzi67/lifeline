@@ -1,0 +1,65 @@
+export {};
+
+// The diet tab lists plans for the user's goal. Plans from the live catalogue (2026-11-27).
+const mockPrisma: any = {
+  dietPlan: { findMany: jest.fn() },
+  questionnaire: { findFirst: jest.fn() },
+};
+jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(() => mockPrisma) }));
+
+const jwt = require('jsonwebtoken');
+const { config } = require('../src/config/index');
+const diets = require('../src/controllers/dietPlanController') as typeof import('../src/controllers/dietPlanController');
+
+const plan = (name: string, description: string, cuisineName: string, goal: string | null) => ({ id: name, name, description, cuisineName, goal });
+const CATALOGUE = [
+  plan('Weight Loss Plan - Balanced (Overweight)', 'Balanced calorie deficit plan for overweight BMI category', 'balanced', 'weight_loss'),
+  plan('Weight Loss Plan - High Protein (Normal Weight)', 'High-protein fat loss plan for normal weight BMI category', 'high_protein', 'weight_loss'),
+  plan('30 Day Lean Weight Loss Plan', 'A 30-day calorie-controlled plan with high protein, colorful vegetables', 'balanced', 'weight_loss'),
+  plan('Weight Loss Plan - Intermittent Fasting', 'Intermittent fasting approach for sustainable weight loss', 'intermittent_fasting', 'intermittent_fasting'),
+  plan('Muscle Gain Plan - High Protein', 'High-protein diet for muscle hypertrophy and muscle gain', 'high_protein', 'build_muscle'),
+  plan('Maintenance Plan - Balanced Nutrition', 'Whole-foods balanced nutrition for maintenance of healthy weight', 'balanced', 'modify_diet'),
+  plan('Calm Kitchen', 'Steady meals through the day', 'Pakistani', 'manage_stress'),
+  plan('Bulking Basics', 'A weight gain plan with larger portions', 'traditional', null),
+];
+
+// What the app itself looks for in a plan's text (hooks/useDietPlans.ts in the app); it drops the rest.
+const APP_LOOKS_FOR: Record<string, string> = {
+  'Lose weight': 'weight loss',
+  'Gain Weight': 'weight gain',
+  'Build Muscle': 'muscle gain',
+  'Modify your Diet': 'modify your diet',
+  'Manage Stress': 'manage stress',
+  'Intermittent Fasting': 'intermittent fasting',
+};
+
+const listFor = async (goal: string) => {
+  mockPrisma.dietPlan.findMany.mockResolvedValue(CATALOGUE);
+  mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal });
+  const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) };
+  const token = jwt.sign({ userId: 'u1' }, config.jwt.secret, { algorithm: 'HS256' });
+  await diets.getAllDietPlans({ headers: { authorization: `Bearer ${token}` }, query: {}, params: {} } as any, res);
+  return res.json.mock.calls[0][0].data as Array<{ name: string; description: string; cuisineName: string; category: string | null }>;
+};
+
+it.each([
+  ['Lose weight', ['30 Day Lean Weight Loss Plan', 'Weight Loss Plan - Balanced (Overweight)', 'Weight Loss Plan - High Protein (Normal Weight)', 'Weight Loss Plan - Intermittent Fasting']],
+  ['Build Muscle', ['Muscle Gain Plan - High Protein']],
+  ['Modify your Diet', ['Maintenance Plan - Balanced Nutrition']],
+  ['Manage Stress', ['Calm Kitchen']],
+  ['Intermittent Fasting', ['Weight Loss Plan - Intermittent Fasting']],
+  ['Gain Weight', ['Bulking Basics']],
+])('%s gets its own plans, and the app keeps them', async (goal, expected) => {
+  const plans = await listFor(goal);
+  expect(plans.map((p) => p.name).sort()).toEqual([...expected].sort());
+
+  for (const p of plans) {
+    const text = [p.name, p.category, p.description, p.cuisineName].join(' ').toLowerCase().replace(/[_-]+/g, ' ');
+    expect(text).toContain(APP_LOOKS_FOR[goal]);
+  }
+});
+
+it('sends a goal plan with its label as the category', async () => {
+  const [maintenance] = await listFor('Modify your Diet');
+  expect(maintenance.category).toBe('modify your diet');
+});

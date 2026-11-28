@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { config } from '../config/index.js';
 import { canSee, visibleTo } from '../utils/contentStatus.js';
-import { PLAN_GOALS, parsePlanGoal } from '../utils/planGoals.js';
+import { GOAL_NAME_WORDS, PLAN_GOALS, parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
 
 interface DietPlanQuery {
   query?: string;
@@ -209,12 +209,15 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
         }
 
         if (goalKeywords) {
-          const byGoal = personalizedDietPlans.filter((plan) => {
-            const planText = buildPlanSearchText(plan);
-            return includesAnyKeyword(planText, goalKeywords);
+          const goalKey = userGoalKey(questionnaire.goal);
+          personalizedDietPlans = personalizedDietPlans.filter((plan) => {
+            // A plan with a goal is listed for that goal, and for any goal its name states.
+            if (plan.goal && goalKey) {
+              return plan.goal === goalKey || includesAnyKeyword(normalizeText(plan.name), GOAL_NAME_WORDS[goalKey]);
+            }
+            // Plans without one are still found by the words in their name and description.
+            return includesAnyKeyword(buildPlanSearchText(plan), goalKeywords);
           });
-
-          personalizedDietPlans = byGoal;
         }
 
         if (bmiCategory || selectedCuisine) {

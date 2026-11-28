@@ -1,14 +1,30 @@
 /**
- * Goals an admin can give a diet or exercise plan. The keys are stored on the plan; the labels
- * are the words the app's diet filter matches a user's goal against.
+ * Goals an admin can give a diet or exercise plan. The keys are stored on the plan. A diet plan
+ * is sent with its goal's label as `category`, and the app keeps a plan only if its text holds
+ * the words it looks for for the user's goal, so each label must contain them: "Modify your Diet"
+ * is looked for as "modify your diet", "Manage Stress" as "manage stress".
  */
 export const PLAN_GOALS: Record<string, string> = {
   weight_loss: 'weight loss',
   weight_gain: 'weight gain',
   build_muscle: 'build muscle',
-  modify_diet: 'modify diet',
+  modify_diet: 'modify your diet',
   manage_stress: 'manage stress',
   intermittent_fasting: 'intermittent fasting',
+};
+
+/**
+ * Words in a plan's name that also list it under a goal other than its own, so "Weight Loss
+ * Plan - Intermittent Fasting" (goal: intermittent fasting) shows for weight loss too. Narrower
+ * than the app's search words: "high protein" alone does not make a plan a muscle plan.
+ */
+export const GOAL_NAME_WORDS: Record<string, string[]> = {
+  weight_loss: ['weight loss', 'lose weight', 'fat loss'],
+  weight_gain: ['weight gain', 'gain weight', 'bulking'],
+  build_muscle: ['build muscle', 'muscle gain', 'muscle builder', 'muscle building'],
+  modify_diet: ['modify diet', 'modify your diet'],
+  manage_stress: ['stress'],
+  intermittent_fasting: ['intermittent fasting'],
 };
 
 /** undefined: not sent; null: cleared; string: a known goal. Throws on an unknown goal. */
