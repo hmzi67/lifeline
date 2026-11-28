@@ -90,3 +90,42 @@ it('saves a known goal on a plan and refuses an unknown one', async () => {
   await plans.updateExercisePlan({ params: { id: 'p1' }, body: { goal: '' } } as any, res());
   expect(mockPrisma.exercisePlan.update.mock.calls[0][0].data.goal).toBeNull();
 });
+
+describe('gender', () => {
+  const { planGenderWhere } = require('../src/utils/planGender') as typeof import('../src/utils/planGender');
+
+  it('shows a woman plans for her goal and for women or everyone, and the ones she started', async () => {
+    mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal: 'Lose weight', gender: 'Female' });
+    expect(await listWhere({ headers: { authorization: bearer() } })).toEqual({
+      ...FILLED_EXERCISE_PLANS,
+      OR: [{ AND: [{ OR: [{ goal: 'weight_loss' }, { goal: null }] }, planGenderWhere('female')] }, { id: { in: ['started-1'] } }],
+    });
+  });
+
+  it('filters by gender alone when the goal is unknown, and not at all for other genders', async () => {
+    mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal: null, gender: 'male' });
+    expect(await listWhere({ headers: { authorization: bearer() } })).toEqual({
+      ...FILLED_EXERCISE_PLANS,
+      OR: [...planGenderWhere('male').OR, { id: { in: ['started-1'] } }],
+    });
+
+    mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal: null, gender: 'non_binary' });
+    expect(await listWhere({ headers: { authorization: bearer() } })).toEqual(FILLED_EXERCISE_PLANS);
+  });
+
+  it('saves a target gender on a plan, clears it, and refuses an unknown one', async () => {
+    mockPrisma.exercisePlan.create.mockResolvedValue({ id: 'p1' });
+    await plans.createExercisePlan({ body: { name: 'Plan', gender: 'Female' } } as any, res());
+    expect(mockPrisma.exercisePlan.create.mock.calls[0][0].data.gender).toBe('female');
+
+    const refused = res();
+    await plans.createExercisePlan({ body: { name: 'Plan', gender: 'robot' } } as any, refused);
+    expect(refused.status).toHaveBeenCalledWith(400);
+    expect(refused.json.mock.calls[0][0].message).toBe('Target gender must be Male, Female, Other or All.');
+
+    mockPrisma.exercisePlan.findUnique.mockResolvedValue({ id: 'p1' });
+    mockPrisma.exercisePlan.update.mockResolvedValue({ id: 'p1' });
+    await plans.updateExercisePlan({ params: { id: 'p1' }, body: { gender: '' } } as any, res());
+    expect(mockPrisma.exercisePlan.update.mock.calls[0][0].data.gender).toBeNull();
+  });
+});

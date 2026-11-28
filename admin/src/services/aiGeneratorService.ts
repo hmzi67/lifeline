@@ -13,7 +13,8 @@ export interface GeneratorStatus {
     pixabay: boolean;
     models: { agent: string; critic: string; image: string };
     imageCostUsd: number;
-    choices: { dietGoals: string[]; dietTypes: string[]; levels: string[]; focusAreas: string[] };
+    /** `genders` is missing from servers older than the gender choice. */
+    choices: { dietGoals: string[]; dietTypes: string[]; genders?: string[]; levels: string[]; focusAreas: string[] };
     limits: { maxPlansPerBatch: number; maxCostCapUsd: number };
 }
 

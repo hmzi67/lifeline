@@ -4,7 +4,7 @@ jest.mock('../src/config/database', () => ({ prisma: {} }));
 
 import { normalizeExerciseName } from '../src/services/aiGenerator/exerciseTools';
 import { per100gFromFood } from '../src/services/aiGenerator/usda';
-import { checkDietPlan, checkExercisePlan, durationMinutes } from '../src/services/aiGenerator/validate';
+import { caloriesText, checkDietPlan, checkExercisePlan, dailyCalories, durationMinutes } from '../src/services/aiGenerator/validate';
 
 describe('durations', () => {
   it('reads seconds and minutes', () => {
@@ -164,6 +164,25 @@ describe('diet plan checks', () => {
     expect(checkDietPlan(veganSpec, animal, ['Breakfast', 'Lunch']).errors.filter((e) => /vegan plan can't use/.test(e))).toHaveLength(2);
   });
 
+  it("keeps every day inside the admin's calorie range, aiming for its middle", () => {
+    const rangeSpec = { goal: 'weight_loss', dietType: 'Traditional', caloriesMin: 1600, caloriesMax: 2000, days: 1, mealsPerDay: 2 };
+    const day = (kcal: number) => [{ dayNumber: 1, meals: [meal('Oats', kcal / 2), meal('Rice bowl', kcal / 2, { mealType: 'Lunch' })] }];
+    expect(checkDietPlan(rangeSpec, day(1620), ['Breakfast', 'Lunch']).errors).toEqual([]);
+    expect(checkDietPlan(rangeSpec, day(1990), ['Breakfast', 'Lunch']).errors).toEqual([]);
+    expect(checkDietPlan(rangeSpec, day(2100), ['Breakfast', 'Lunch']).errors.join('\n')).toMatch(/2100 kcal; must be between 1600 and 2000 kcal/);
+    expect(dailyCalories(rangeSpec).target).toBe(1800);
+    expect(caloriesText(rangeSpec)).toBe('1600-2000 kcal a day (every day in this range; aim for about 1800)');
+    // Without a range: one number, as before.
+    expect(caloriesText(dietSpec)).toBe('1800 kcal a day (each day within 10%)');
+  });
+
+  it('leaves room for rounded portions when min and max are the same', () => {
+    const exact = { goal: 'weight_loss', dietType: 'Traditional', caloriesMin: 1800, caloriesMax: 1800, days: 1, mealsPerDay: 2 };
+    const day = [{ dayNumber: 1, meals: [meal('Oats', 895), meal('Rice bowl', 895, { mealType: 'Lunch' })] }];
+    expect(checkDietPlan(exact, day, ['Breakfast', 'Lunch']).errors).toEqual([]);
+    expect(dailyCalories(exact)).toMatchObject({ low: 1746, high: 1854 });
+  });
+
   it('checks a single day when one meal was made again', () => {
     const days = [{ dayNumber: 5, meals: [meal('Oats', 900), meal('Rice bowl', 900, { mealType: 'Lunch' })] }];
     expect(checkDietPlan({ ...dietSpec, days: 7 }, days, ['Breakfast', 'Lunch']).errors.join('\n')).toMatch(/must have exactly days/);
@@ -244,6 +263,14 @@ describe('portion scaling to the calorie target', () => {
     expect(out.days[1]).toBe(plan.days[1]);
     expect(out.days[2]).toBe(plan.days[2]);
     expect(out.name).toBe('P');
+  });
+
+  it("leaves a day anywhere in the admin's range alone and brings others to its middle", () => {
+    // Range 1600-2000: day 1 (2400) is above it, day 2 (1650) is inside although 8% off the middle.
+    const { plan: out, adjusted } = scalePortionsToTarget(plan, new Map([[1, 2400], [2, 1650]]), 1800, { low: 1600, high: 2000 });
+    expect(adjusted).toEqual([{ dayNumber: 1, fromKcal: 2400 }]);
+    expect(out.days[0].meals[0].ingredients).toEqual([{ name: 'rolled oats', grams: 75 }, { name: 'olive oil', grams: 8 }]);
+    expect(out.days[1]).toBe(plan.days[1]);
   });
 });
 

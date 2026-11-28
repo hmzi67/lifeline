@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { Request, Response } from 'express';
 import { isPublished } from '../utils/contentStatus.js';
+import { withMealsInTimeOrder } from '../utils/mealOrder.js';
 
 /** The user's current plan: the one not ended. A unique index keeps it to one per user. */
 const openPlanWhere = (userId: string) => ({ userId, endedAt: null });
@@ -56,7 +57,10 @@ export const getUserActiveDietPlan = async (req: Request, res: Response): Promis
 
     res.status(200).json({
       success: true,
-      data: activePlan,
+      // Each day's meals in the order they are eaten (breakfast first), as the app lists them.
+      data: activePlan.diet
+        ? { ...activePlan, diet: { ...activePlan.diet, dietPlanDays: withMealsInTimeOrder(activePlan.diet.dietPlanDays ?? []) } }
+        : activePlan,
       message: 'Active diet plan retrieved successfully'
     });
   } catch (error) {

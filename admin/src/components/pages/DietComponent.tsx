@@ -69,6 +69,8 @@ interface DietPlanApi {
     id: string;
     name: string | null;
     calories: number | null;
+    caloriesMin?: number | null;
+    caloriesMax?: number | null;
     duration: string | null;
     description: string | null;
     image: string | null;
@@ -444,8 +446,8 @@ const DietComponent: React.FC = () => {
             duration: durVal,
             customDays,
             caloriesPerDay: plan.calories?.toString() || '',
-            caloriesMin: '',
-            caloriesMax: '',
+            caloriesMin: plan.caloriesMin?.toString() || '',
+            caloriesMax: plan.caloriesMax?.toString() || '',
             cuisineName: plan.cuisineName || '',
             gender: plan.gender || '',
             imageFile: null,
@@ -512,6 +514,11 @@ const DietComponent: React.FC = () => {
             setActiveTab('plan-info');
             return;
         }
+        if (planInfo.caloriesMin && planInfo.caloriesMax && parseInt(planInfo.caloriesMin, 10) > parseInt(planInfo.caloriesMax, 10)) {
+            showToast('Calorie range: min must not be more than max.', 'error');
+            setActiveTab('plan-info');
+            return;
+        }
         if (editingPlan && scheduleState !== 'loaded') {
             showToast(scheduleState === 'loading' ? "This plan's meals are still loading." : "This plan's meals didn't load. Reload the page before saving.", 'error');
             return;
@@ -557,6 +564,9 @@ const DietComponent: React.FC = () => {
             const submitData = {
                 name: planInfo.name,
                 calories: planInfo.caloriesPerDay ? parseInt(planInfo.caloriesPerDay) : undefined,
+                // Null clears a bound the admin emptied.
+                caloriesMin: planInfo.caloriesMin ? parseInt(planInfo.caloriesMin, 10) : null,
+                caloriesMax: planInfo.caloriesMax ? parseInt(planInfo.caloriesMax, 10) : null,
                 duration: durationDays ? `${durationDays} days` : undefined,
                 description: planInfo.description || undefined,
                 image: planImage,

@@ -350,6 +350,19 @@ describe('a diet plan that never passes the checks', () => {
     expect(error).toBeInstanceOf(JobError);
     expect(error.message).toMatch(/tried 5 times in a row/);
   });
+
+  it("tells the model who the plan is for and the admin's calorie range", async () => {
+    rejectEverySave();
+    mockSaveRejectedDietPlan.mockResolvedValue(false);
+    mockChat.mockResolvedValue(toolCall('save_diet_plan'));
+    const spec = { ...dietCtx.job.spec, gender: 'female', caloriesMin: 1600, caloriesMax: 1900 };
+
+    await runPlanJob({ ...dietCtx, job: { ...dietCtx.job, spec } } as any).catch(() => undefined);
+
+    const prompt = mockChat.mock.calls[0][0].messages.map((message: any) => message.content).join('\n');
+    expect(prompt).toContain('For: women');
+    expect(prompt).toContain('Calories: 1600-1900 kcal a day (every day in this range; aim for about 1750)');
+  });
 });
 
 describe('drafts of failed tries', () => {

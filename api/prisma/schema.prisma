@@ -290,6 +290,9 @@ model DietPlan {
   id                 String               @id @default(cuid())
   name               String?              @db.VarChar(100)
   calories           Int?
+  /// The daily range the plan's days stay in (both or neither); `calories` is what they aim for.
+  caloriesMin        Int?                 @map("calories_min")
+  caloriesMax        Int?                 @map("calories_max")
   duration           String?              @db.VarChar(50)
   description        String?              @db.Text
   image              String?              @db.Text
@@ -465,6 +468,8 @@ model ExercisePlan {
   durationWeeks          Int?                       @map("duration_weeks")
   /// Who the plan is for (a PLAN_GOALS key). Empty: shown to everyone.
   goal                   String?                    @db.VarChar(50)
+  /// Target gender (male, female, other, all), as on diet plans. Empty: shown to everyone.
+  gender                 String?                    @db.VarChar(20)
   /// draft (made by the AI generator, admins only) or published (visible in the app).
   status                 String                     @default("published") @db.VarChar(20)
   /// The AI generation batch that created this row, if any.

@@ -136,12 +136,50 @@ export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, k
 
 // ---------------------------------------------------------------- diet plans
 
-export type DietSpec = { goal: string; dietType: string; caloriesPerDay?: number; days: number; mealsPerDay: number };
+export type DietSpec = {
+  goal: string;
+  dietType: string;
+  /** The admin's daily range (both or neither); batches made before it have `caloriesPerDay`. */
+  caloriesMin?: number;
+  caloriesMax?: number;
+  caloriesPerDay?: number;
+  /** Who the plan is for: all, female or male (PLAN_GENDERS); older batches have none. */
+  gender?: string;
+  days: number;
+  mealsPerDay: number;
+};
 export type DietMealComputed = { mealType: string; name: string; kcal: number; protein: number; carbs: number; fat: number; ingredients: string[]; ingredientList?: { name: string; grams: number }[]; missing: string[] };
 export type DietDayComputed = { dayNumber: number; meals: DietMealComputed[] };
 
 /** Daily calories to aim for when the admin didn't set one. */
 export const defaultCalories = (goal: string) => (goal === 'weight_loss' ? 1700 : goal === 'weight_gain' ? 2900 : goal === 'build_muscle' ? 2600 : 2200);
+
+const hasCalorieRange = (spec: DietSpec): spec is DietSpec & { caloriesMin: number; caloriesMax: number } =>
+  typeof spec.caloriesMin === 'number' && typeof spec.caloriesMax === 'number';
+
+/**
+ * A plan's daily calories: what its days aim for (`target`, saved as the plan's calories), where a
+ * day must land (`low`-`high`), and where our code leaves a day's portions alone (`fine`). With the
+ * admin's range, any day inside it is fine and days outside are brought to its middle; the range
+ * is never narrower than 3% either side of the middle, since portions are rounded. Otherwise days
+ * aim for one number (the admin's, or one based on the goal): left alone within 5%, checked at 10%.
+ */
+export const dailyCalories = (spec: DietSpec) => {
+  if (hasCalorieRange(spec)) {
+    const target = Math.round((spec.caloriesMin + spec.caloriesMax) / 2);
+    const low = Math.min(spec.caloriesMin, Math.round(target * 0.97));
+    const high = Math.max(spec.caloriesMax, Math.round(target * 1.03));
+    return { target, low, high, fine: { low, high } };
+  }
+  const target = spec.caloriesPerDay ?? defaultCalories(spec.goal);
+  return { target, low: target * 0.9, high: target * 1.1, fine: { low: target * 0.95, high: target * 1.05 } };
+};
+
+/** The daily calories as the model reads them, e.g. "1600-1900 kcal a day (...)". */
+export const caloriesText = (spec: DietSpec) =>
+  hasCalorieRange(spec)
+    ? `${spec.caloriesMin}-${spec.caloriesMax} kcal a day (every day in this range; aim for about ${dailyCalories(spec).target})`
+    : `${dailyCalories(spec).target} kcal a day (each day within 10%)`;
 
 type ScalablePlan = { days: { dayNumber: number; meals: { ingredients: { name: string; grams: number }[] }[] }[] };
 
@@ -149,15 +187,20 @@ type ScalablePlan = { days: { dayNumber: number; meals: { ingredients: { name: s
  * Scales each day's portions (every ingredient's grams by one factor) so the day lands on the
  * calorie target. Calories come from grams, so this is exact apart from rounding, and the meals
  * and their protein/carb/fat balance stay the same. The model kept over- and undershooting when it
- * had to do this itself. Days already within 5% are left alone; days more than 2x off are left for
- * the model, since the menu itself is probably wrong.
+ * had to do this itself. Days already `fine` (by default within 5% of the target) are left alone;
+ * days more than 2x off are left for the model, since the menu itself is probably wrong.
  */
-export const scalePortionsToTarget = <T extends ScalablePlan>(plan: T, dayKcal: Map<number, number>, target: number) => {
+export const scalePortionsToTarget = <T extends ScalablePlan>(
+  plan: T,
+  dayKcal: Map<number, number>,
+  target: number,
+  fine: { low: number; high: number } = { low: target * 0.95, high: target * 1.05 },
+) => {
   const adjusted: { dayNumber: number; fromKcal: number }[] = [];
   const roundGrams = (grams: number) => (grams < 20 ? Math.max(1, Math.round(grams)) : Math.round(grams / 5) * 5);
   const days = plan.days.map((day) => {
     const kcal = dayKcal.get(day.dayNumber) ?? 0;
-    if (!kcal || !target || Math.abs(kcal - target) <= target * 0.05) return day;
+    if (!kcal || !target || (kcal >= fine.low && kcal <= fine.high)) return day;
     const factor = target / kcal;
     if (factor < 0.5 || factor > 2) return day;
     adjusted.push({ dayNumber: day.dayNumber, fromKcal: Math.round(kcal) });
@@ -221,7 +264,8 @@ const hasWord = (text: string, words: string[]) => words.some((word) => new RegE
 export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes: string[], options: { someDays?: boolean } = {}): CheckResult => {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const target = spec.caloriesPerDay ?? defaultCalories(spec.goal);
+  const { target, low, high } = dailyCalories(spec);
+  const allowed = hasCalorieRange(spec) ? `between ${spec.caloriesMin} and ${spec.caloriesMax} kcal` : `within 10% of ${target} kcal`;
   const type = spec.dietType.toLowerCase();
 
   const dayNumbers = days.map((d) => d.dayNumber).sort((a, b) => a - b);
@@ -263,9 +307,9 @@ export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes
 
     if (day.meals.length) {
       // Our code already scaled the portions as far as it may, so "adjust the grams" would send the model in circles.
-      if (Math.abs(kcal - target) > target * 0.1) {
+      if (kcal < low || kcal > high) {
         errors.push(
-          `${label}: ${Math.round(kcal)} kcal; must be within 10% of ${target} kcal. Our code already changed the portions as far as it may, so ${kcal < target ? 'add a dish or a snack' : 'remove a dish or swap one for a lighter dish'}.`,
+          `${label}: ${Math.round(kcal)} kcal; must be ${allowed}. Our code already changed the portions as far as it may, so ${kcal < target ? 'add a dish or a snack' : 'remove a dish or swap one for a lighter dish'}.`,
         );
       }
       // Our code already moved the portions toward these on save; what is left needs other dishes.

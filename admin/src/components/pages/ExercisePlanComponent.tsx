@@ -40,6 +40,7 @@ interface ExercisePlanApi {
     level: string | null;
     durationWeeks: number | null;
     goal?: string | null;
+    gender?: string | null;
     exercisePlanWeeks?: { id: string; weekNumber: number; exercisePlanSchedule?: ScheduleApiRow[] }[];
 }
 
@@ -61,6 +62,7 @@ interface PlanForm {
     description: string;
     level: string;
     goal: string;
+    gender: string;
     weeks: string;
     imageFile: File | null;
     imagePreview: string;
@@ -82,8 +84,15 @@ const GOALS = [
 ];
 const ANY_GOAL = 'any';
 const goalLabel = (goal: string | null | undefined) => GOALS.find(g => g.value === goal)?.label || 'Everyone';
+// Who the plan is for, from the user's onboarding answer; a plan for everyone is shown to all.
+const GENDERS = [
+    { value: 'female', label: 'Female' },
+    { value: 'male', label: 'Male' },
+];
+const ANY_GENDER = 'any';
+const genderLabel = (gender: string | null | undefined) => GENDERS.find(g => g.value === gender?.toLowerCase())?.label || 'Everyone';
 
-const emptyForm = (): PlanForm => ({ name: '', description: '', level: '', goal: ANY_GOAL, weeks: '4', imageFile: null, imagePreview: '' });
+const emptyForm = (): PlanForm => ({ name: '', description: '', level: '', goal: ANY_GOAL, gender: ANY_GENDER, weeks: '4', imageFile: null, imagePreview: '' });
 
 let keySeed = Date.now();
 const nextKey = () => keySeed++;
@@ -167,6 +176,7 @@ const ExercisePlanComponent: React.FC = () => {
             description: plan.description || '',
             level: (plan.level || '').toLowerCase(),
             goal: plan.goal || ANY_GOAL,
+            gender: GENDERS.find(g => g.value === plan.gender?.toLowerCase())?.value ?? ANY_GENDER,
             weeks: String(plan.durationWeeks || Math.max(1, ...(plan.exercisePlanWeeks || []).map(w => w.weekNumber))),
             imageFile: null,
             imagePreview: plan.image || '',
@@ -288,6 +298,7 @@ const ExercisePlanComponent: React.FC = () => {
                 description: form.description.trim() || null,
                 level: form.level || null,
                 goal: form.goal === ANY_GOAL ? null : form.goal,
+                gender: form.gender === ANY_GENDER ? null : form.gender,
                 durationWeeks: weekCount,
                 image,
             };
@@ -391,8 +402,8 @@ const ExercisePlanComponent: React.FC = () => {
                     <table className="w-full bg-white rounded-xl overflow-hidden">
                         <thead className="bg-gradient-to-r from-teal-100 to-cyan-100">
                             <tr>
-                                {['Plan', 'Level', 'Goal', 'Weeks', 'Workouts', 'Actions'].map((h, i) => (
-                                    <th key={h} className={`px-5 py-4 text-xs font-semibold text-gray-600 uppercase tracking-wider ${i === 5 ? 'text-right' : 'text-left'}`}>{h}</th>
+                                {['Plan', 'Level', 'Goal', 'Gender', 'Weeks', 'Workouts', 'Actions'].map((h, i, all) => (
+                                    <th key={h} className={`px-5 py-4 text-xs font-semibold text-gray-600 uppercase tracking-wider ${i === all.length - 1 ? 'text-right' : 'text-left'}`}>{h}</th>
                                 ))}
                             </tr>
                         </thead>
@@ -416,6 +427,7 @@ const ExercisePlanComponent: React.FC = () => {
                                     </td>
                                     <td className="px-5 py-4 text-sm text-gray-700">{levelLabel(plan.level) || '—'}</td>
                                     <td className="px-5 py-4 text-sm text-gray-700">{goalLabel(plan.goal)}</td>
+                                    <td className="px-5 py-4 text-sm text-gray-700">{genderLabel(plan.gender)}</td>
                                     <td className="px-5 py-4 text-sm text-gray-700">{plan.durationWeeks ?? plan.exercisePlanWeeks?.length ?? '—'}</td>
                                     <td className="px-5 py-4">
                                         <span className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${workoutCount(plan) ? 'bg-teal-100 text-teal-700' : 'bg-amber-100 text-amber-700'}`}>
@@ -533,8 +545,8 @@ const ExercisePlanComponent: React.FC = () => {
             {/* Plan details */}
             <div className="bg-white border border-gray-200 rounded-2xl p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="md:col-span-2 space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div className="sm:col-span-3 space-y-1.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                        <div className="sm:col-span-4 space-y-1.5">
                             <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Plan Name <span className="text-red-500">*</span></Label>
                             <Input value={form.name} maxLength={100} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. 4-Week Full Body Beginner" />
                         </div>
@@ -552,6 +564,16 @@ const ExercisePlanComponent: React.FC = () => {
                                 <SelectContent>
                                     <SelectItem value={ANY_GOAL}>Everyone</SelectItem>
                                     {GOALS.map(g => <SelectItem key={g.value} value={g.value}>{g.label}</SelectItem>)}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                        <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Gender</Label>
+                            <Select value={form.gender} onValueChange={v => setForm(f => ({ ...f, gender: v }))}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value={ANY_GENDER}>Everyone</SelectItem>
+                                    {GENDERS.map(g => <SelectItem key={g.value} value={g.value}>{g.label}</SelectItem>)}
                                 </SelectContent>
                             </Select>
                         </div>

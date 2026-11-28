@@ -43,6 +43,9 @@ const GOAL_LABELS: Record<string, string> = {
     manage_stress: 'Manage stress',
 };
 
+/** Who diet plans are for: the Diet editor's Target Gender values. */
+const GENDER_LABELS: Record<string, string> = { all: 'All', female: 'Female', male: 'Male' };
+
 type LogStep = NonNullable<GenerationJob['log']>[number];
 
 /** Plain names for the steps on the batch page (it is read by non-technical admins). */
@@ -131,6 +134,11 @@ const inputClass =
 
 // ─── Small pieces ─────────────────────────────────────────────────────────────
 
+const chipClass = (on: boolean) =>
+    `px-3 py-1.5 rounded-full text-sm border transition-colors ${
+        on ? 'bg-cyan-500 border-cyan-500 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-cyan-400'
+    }`;
+
 const Chips: React.FC<{ options: string[]; value: string[]; onChange: (next: string[]) => void; label?: (v: string) => string }> = ({
     options,
     value,
@@ -145,9 +153,7 @@ const Chips: React.FC<{ options: string[]; value: string[]; onChange: (next: str
                     key={option}
                     type="button"
                     onClick={() => onChange(on ? value.filter((v) => v !== option) : [...value, option])}
-                    className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
-                        on ? 'bg-cyan-500 border-cyan-500 text-white' : 'bg-white border-gray-300 text-gray-700 hover:border-cyan-400'
-                    }`}
+                    className={chipClass(on)}
                     aria-pressed={on}
                 >
                     {label(option)}
@@ -157,13 +163,39 @@ const Chips: React.FC<{ options: string[]; value: string[]; onChange: (next: str
     </div>
 );
 
-const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode }> = ({ label, hint, children }) => (
-    <label className="block">
-        <span className="block text-sm font-medium text-gray-700 mb-1.5">{label}</span>
-        {children}
-        {hint && <span className="block text-xs text-gray-500 mt-1">{hint}</span>}
-    </label>
+/** One pick from a few options, shown like the chips. */
+const OneOf: React.FC<{ options: string[]; value: string; onChange: (next: string) => void; label?: (v: string) => string }> = ({
+    options,
+    value,
+    onChange,
+    label = (v) => v,
+}) => (
+    <div className="flex flex-wrap gap-2" role="radiogroup">
+        {options.map((option) => (
+            <button key={option} type="button" role="radio" aria-checked={value === option} onClick={() => onChange(option)} className={chipClass(value === option)}>
+                {label(option)}
+            </button>
+        ))}
+    </div>
 );
+
+const Field: React.FC<{ label: string; hint?: string; group?: boolean; children: React.ReactNode }> = ({ label, hint, group, children }) => {
+    const body = (
+        <>
+            <span className="block text-sm font-medium text-gray-700 mb-1.5">{label}</span>
+            {children}
+            {hint && <span className="block text-xs text-gray-500 mt-1">{hint}</span>}
+        </>
+    );
+    // A row of chips is a named group: a <label> would name, and click, only its first chip.
+    return group ? (
+        <div role="group" aria-label={label}>
+            {body}
+        </div>
+    ) : (
+        <label className="block">{body}</label>
+    );
+};
 
 const NumberInput: React.FC<{ value: string; onChange: (v: string) => void; min: number; max: number; placeholder?: string }> = ({
     value,
@@ -216,7 +248,9 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
     // Diet
     const [goals, setGoals] = useState<string[]>(['weight_loss']);
     const [dietTypes, setDietTypes] = useState<string[]>(['Traditional']);
-    const [calories, setCalories] = useState('');
+    const [gender, setGender] = useState('all');
+    const [caloriesMin, setCaloriesMin] = useState('');
+    const [caloriesMax, setCaloriesMax] = useState('');
     const [days, setDays] = useState('7');
     const [mealsPerDay, setMealsPerDay] = useState('4');
     const [cuisine, setCuisine] = useState('');
@@ -232,6 +266,11 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
         event.preventDefault();
         setError('');
         const optional = (v: string) => (v.trim() ? v.trim() : undefined);
+        if (kind === 'diet') {
+            const [min, max] = [optional(caloriesMin), optional(caloriesMax)];
+            if (!min !== !max) return setError('Enter both min and max calories, or leave both empty.');
+            if (min && max && Number(min) > Number(max)) return setError('Min calories must not be more than max calories.');
+        }
         const settings =
             kind === 'exercise'
                 ? {
@@ -249,7 +288,9 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                 : {
                       goals,
                       dietTypes,
-                      caloriesPerDay: calories ? Number(calories) : undefined,
+                      gender,
+                      caloriesMin: optional(caloriesMin) ? Number(caloriesMin) : undefined,
+                      caloriesMax: optional(caloriesMax) ? Number(caloriesMax) : undefined,
                       days: Number(days),
                       mealsPerDay: Number(mealsPerDay),
                       cuisine: optional(cuisine),
@@ -300,10 +341,10 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
 
             {kind === 'exercise' ? (
                 <div className="space-y-5">
-                    <Field label="Levels">
+                    <Field label="Levels" group>
                         <Chips options={choices.levels} value={levels} onChange={setLevels} label={(v) => v[0].toUpperCase() + v.slice(1)} />
                     </Field>
-                    <Field label="Focus areas">
+                    <Field label="Focus areas" group>
                         <Chips options={choices.focusAreas} value={focusAreas} onChange={setFocusAreas} />
                     </Field>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -341,15 +382,21 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                 </div>
             ) : (
                 <div className="space-y-5">
-                    <Field label="Goals">
+                    <Field label="Goals" group>
                         <Chips options={choices.dietGoals} value={goals} onChange={setGoals} label={(v) => GOAL_LABELS[v] ?? v} />
                     </Field>
-                    <Field label="Diet types">
+                    <Field label="Gender" group hint="Who the plans are for. Each plan is saved with it as its target gender.">
+                        <OneOf options={choices.genders ?? Object.keys(GENDER_LABELS)} value={gender} onChange={setGender} label={(v) => GENDER_LABELS[v] ?? capital(v)} />
+                    </Field>
+                    <Field label="Diet types" group>
                         <Chips options={choices.dietTypes} value={dietTypes} onChange={setDietTypes} />
                     </Field>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        <Field label="Calories per day" hint="Empty = based on the goal">
-                            <NumberInput value={calories} onChange={setCalories} min={1000} max={4500} placeholder="e.g. 1800" />
+                        <Field label="Min calories per day" hint="Leave both empty to base it on the goal">
+                            <NumberInput value={caloriesMin} onChange={setCaloriesMin} min={1000} max={4500} placeholder="e.g. 1600" />
+                        </Field>
+                        <Field label="Max calories per day" hint="Every day stays between min and max">
+                            <NumberInput value={caloriesMax} onChange={setCaloriesMax} min={1000} max={4500} placeholder="e.g. 1900" />
                         </Field>
                         <Field label="Days in the menu">
                             <NumberInput value={days} onChange={setDays} min={1} max={14} />
@@ -357,9 +404,11 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                         <Field label="Meals per day">
                             <NumberInput value={mealsPerDay} onChange={setMealsPerDay} min={3} max={6} />
                         </Field>
-                        <Field label="Cuisine" hint="Empty = Pakistani. Every meal will be a home dish of this cuisine.">
-                            <input className={inputClass} value={cuisine} onChange={(e) => setCuisine(e.target.value)} placeholder="e.g. Pakistani" />
-                        </Field>
+                        <div className="col-span-2">
+                            <Field label="Cuisine" hint="Empty = Pakistani. Every meal will be a home dish of this cuisine.">
+                                <input className={inputClass} value={cuisine} onChange={(e) => setCuisine(e.target.value)} placeholder="e.g. Pakistani" />
+                            </Field>
+                        </div>
                     </div>
                 </div>
             )}

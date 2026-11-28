@@ -6,6 +6,8 @@ import { flag, id, numeric, text, url } from './fields.js';
 export const dietPlanBody = z.object({
   name: text(200),
   calories: numeric,
+  caloriesMin: numeric,
+  caloriesMax: numeric,
   duration: numeric,
   description: text(5000),
   image: url,
@@ -54,6 +56,7 @@ export const exercisePlanBody = z.object({
   level: text(50),
   durationWeeks: numeric,
   goal: text(50),
+  gender: text(20),
 });
 
 export const exercisePlanScheduleBody = z.object({

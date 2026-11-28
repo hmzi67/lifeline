@@ -16,10 +16,11 @@ import {
   reviseJob,
   RetryJobError,
 } from '../services/aiGenerator/batchService.js';
-import { BATCH_STATUS, DIET_GOALS, DIET_TYPES, EXERCISE_LEVELS, FOCUS_AREAS, LIMITS } from '../services/aiGenerator/constants.js';
+import { BATCH_STATUS, DIET_GOALS, DIET_TYPES, EXERCISE_LEVELS, FOCUS_AREAS, LIMITS, PLAN_GENDERS } from '../services/aiGenerator/constants.js';
 import type { ReviewData } from '../services/aiGenerator/constants.js';
 import { aiSettings, isOpenAiConfigured } from '../services/aiGenerator/openai.js';
 import { regenerateMeal } from '../services/aiGenerator/regenerateMeal.js';
+import { inMealTimeOrder } from '../utils/mealOrder.js';
 
 /** Admin API for the AI plan generator: start batches, follow them, publish or discard drafts. */
 const router = Router();
@@ -42,7 +43,7 @@ router.get('/status', (_req: Request, res: Response) => {
       pixabay: Boolean(process.env.PIXABAY_API_KEY),
       models: { agent: settings.agentModel, critic: settings.criticModel, image: settings.imageModel },
       imageCostUsd: settings.imageCostUsd,
-      choices: { dietGoals: DIET_GOALS, dietTypes: DIET_TYPES, levels: EXERCISE_LEVELS, focusAreas: FOCUS_AREAS },
+      choices: { dietGoals: DIET_GOALS, dietTypes: DIET_TYPES, genders: PLAN_GENDERS, levels: EXERCISE_LEVELS, focusAreas: FOCUS_AREAS },
       limits: { maxPlansPerBatch: LIMITS.maxPlansPerBatch, maxCostCapUsd: LIMITS.maxCostCapUsd },
     },
   });
@@ -140,7 +141,7 @@ const planPreview = async (batchId: string, kind: string, planId: string) => {
       openProblems: review.openProblems ?? [],
       days: dietPlanDays.map((day) => ({
         dayNumber: day.dayNumber,
-        meals: day.dietPlanMeals.map(({ mealType, ...meal }) => ({ ...meal, mealType: mealType?.name ?? '' })),
+        meals: inMealTimeOrder(day.dietPlanMeals).map(({ mealType, ...meal }) => ({ ...meal, mealType: mealType?.name ?? '' })),
       })),
     };
   }

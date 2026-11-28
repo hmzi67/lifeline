@@ -12,21 +12,39 @@ import {
   LIMITS,
   MEDIA_SOURCES,
   OPEN_JOB_STATUSES,
+  PLAN_GENDERS,
 } from './constants.js';
 import type { ReviewData } from './constants.js';
 
 const brief = z.string().trim().max(2000).optional();
 
-const dietSettings = z.object({
-  goals: z.array(z.enum(DIET_GOALS)).min(1, 'Pick at least one goal'),
-  dietTypes: z.array(z.enum(DIET_TYPES)).min(1, 'Pick at least one diet type'),
-  caloriesPerDay: z.number().int().min(1000).max(4500).optional(),
-  /** Length of the menu; it repeats in the app. */
-  days: z.number().int().min(1).max(14).default(7),
-  mealsPerDay: z.number().int().min(3).max(6).default(4),
-  cuisine: z.string().trim().max(50).optional(),
-  brief,
-});
+const dailyCalories = z.number().int().min(1000, 'Calories must be at least 1000').max(4500, 'Calories must be at most 4500');
+
+const dietSettings = z
+  .object({
+    goals: z.array(z.enum(DIET_GOALS)).min(1, 'Pick at least one goal'),
+    dietTypes: z.array(z.enum(DIET_TYPES)).min(1, 'Pick at least one diet type'),
+    /** Every day's calories stay in this range; both or neither (then based on the goal). */
+    caloriesMin: dailyCalories.optional(),
+    caloriesMax: dailyCalories.optional(),
+    /** One number, as admin pages before the range sent it. */
+    caloriesPerDay: dailyCalories.optional(),
+    /** Who the plans are for; each plan saves it as its target gender. */
+    gender: z.enum(PLAN_GENDERS).default('all'),
+    /** Length of the menu; it repeats in the app. */
+    days: z.number().int().min(1).max(14).default(7),
+    mealsPerDay: z.number().int().min(3).max(6).default(4),
+    cuisine: z.string().trim().max(50).optional(),
+    brief,
+  })
+  .refine((s) => (s.caloriesMin === undefined) === (s.caloriesMax === undefined), {
+    message: 'Enter both min and max calories, or leave both empty',
+    path: ['caloriesMin'],
+  })
+  .refine((s) => s.caloriesMin === undefined || s.caloriesMax === undefined || s.caloriesMin <= s.caloriesMax, {
+    message: 'Min calories must not be more than max calories',
+    path: ['caloriesMax'],
+  });
 
 const exerciseSettings = z.object({
   levels: z.array(z.enum(EXERCISE_LEVELS)).min(1, 'Pick at least one level'),

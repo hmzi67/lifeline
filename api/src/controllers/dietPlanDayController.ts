@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
+import { inMealTimeOrder, withMealsInTimeOrder } from '../utils/mealOrder.js';
 
 // Get all days for a diet plan
 export const getDietPlanDays = async (req: Request, res: Response): Promise<void> => {
@@ -20,7 +21,7 @@ export const getDietPlanDays = async (req: Request, res: Response): Promise<void
 
     res.status(200).json({
       success: true,
-      data: days,
+      data: withMealsInTimeOrder(days),
       message: 'Diet plan days retrieved successfully'
     });
   } catch (error) {
@@ -60,7 +61,7 @@ export const getDietPlanDayById = async (req: Request, res: Response): Promise<v
 
     res.status(200).json({
       success: true,
-      data: day,
+      data: { ...day, dietPlanMeals: inMealTimeOrder(day.dietPlanMeals) },
       message: 'Diet plan day retrieved successfully'
     });
   } catch (error) {

@@ -42,6 +42,12 @@ const GOAL_BRIEFS: Record<string, string> = {
     'regular, steady meals at maintenance calories that keep energy even through the day: whole grains, pulses, nuts, seeds, leafy greens, yoghurt, and oily fish where the diet type allows it, with little caffeine, sugar or fried food. Describe the plan as supporting a calm daily routine and make no medical claims',
 };
 
+/** Who a diet plan is for; the values are the admin Diet editor's Target Gender ones. */
+export const PLAN_GENDERS = ['all', 'female', 'male'] as const;
+
+/** Who a plan is for, as the model reads it. */
+export const genderText = (gender: string | undefined) => (gender === 'female' ? 'women' : gender === 'male' ? 'men' : 'anyone, men and women');
+
 /** How long an AI diet plan runs; its menu (the batch's `days`) repeats over it in the app. */
 export const PLAN_LENGTH_DAYS = 28;
 

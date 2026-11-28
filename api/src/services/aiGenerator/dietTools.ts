@@ -5,7 +5,7 @@ import type { ToolDefinition } from './openai.js';
 import { lookupFood, nutritionFor } from './usda.js';
 import { balancePlanMacros, macroTargets } from './macros.js';
 import { checkCuisine, cuisineName } from './dietRules.js';
-import { checkDietPlan, defaultCalories, DietDayComputed, DietSpec, scalePortionsToTarget } from './validate.js';
+import { checkDietPlan, dailyCalories, DietDayComputed, DietSpec, scalePortionsToTarget } from './validate.js';
 import { existingPlanNames } from './exerciseTools.js';
 import { PLAN_LENGTH_DAYS } from './constants.js';
 import type { NutritionSource } from './constants.js';
@@ -143,11 +143,11 @@ const computeDays = async (plan: DraftDays, signal: AbortSignal) => {
  * result. Used when a whole plan is saved and when one meal of a saved plan is made again.
  */
 export const fitAndCheckDays = async <T extends DraftDays>(spec: DietSpec & { cuisine?: string }, draft: T, mealTypes: string[], signal: AbortSignal, options: { someDays?: boolean } = {}) => {
-  const target = Number(spec.caloriesPerDay ?? defaultCalories(spec.goal));
+  const { target, fine } = dailyCalories(spec);
   const firstPass = await computeDays(draft, signal);
   const dayKcal = new Map(firstPass.map((d) => [d.dayNumber, d.meals.reduce((s, m) => s + m.kcal, 0)]));
   // Our code sets the portions to hit the calorie target (lookups are cached, so recomputing is cheap).
-  const scaled = scalePortionsToTarget(draft, dayKcal, target);
+  const scaled = scalePortionsToTarget(draft, dayKcal, target, fine);
   // Then it shifts grams between protein-rich and other ingredients to hit the macro targets.
   const foods = new Map<string, Awaited<ReturnType<typeof lookupFood>>>();
   for (const day of scaled.plan.days) for (const meal of day.meals) for (const item of meal.ingredients) if (!foods.has(item.name)) foods.set(item.name, await lookupFood(item.name, signal));
@@ -261,14 +261,19 @@ const writeDietPlanDraft = async (
 ) => {
   const spec = state.spec as unknown as DietSpec & { cuisine?: string };
   const typeId = new Map(mealTypes.map((t) => [t.name, t.id]));
-  const target = spec.caloriesPerDay ?? defaultCalories(spec.goal);
+  const { target } = dailyCalories(spec);
   return prisma.$transaction(
     async (tx) => {
       const fields = {
         name: plan.name,
         description: plan.description,
         goal: spec.goal,
+        // Its Target Gender in the Diet editor; batches made before the choice leave it as it is.
+        gender: spec.gender,
         calories: target,
+        // The admin's range, shown in the Diet editor (none when the batch had one number).
+        caloriesMin: spec.caloriesMin,
+        caloriesMax: spec.caloriesMax,
         // The app repeats the menu (plan.days) until the plan's length is reached.
         duration: `${Math.max(PLAN_LENGTH_DAYS, plan.days.length)} days`,
         cuisineName: cuisineName(spec.cuisine),

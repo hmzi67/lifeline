@@ -71,3 +71,31 @@ it('asks only for plans that have meals, so an empty plan stays out of the app',
     dietPlanDays: { some: { dietPlanMeals: { some: {} } } },
   });
 });
+
+describe('gender', () => {
+  const forHer = { ...plan('For Her', 'A weight loss plan', 'balanced', 'weight_loss'), gender: 'female' };
+  const forHim = { ...plan('For Him', 'A weight loss plan', 'balanced', 'weight_loss'), gender: 'male' };
+  const forAll = { ...plan('For All', 'A weight loss plan', 'balanced', 'weight_loss'), gender: 'all' };
+  const untagged = { ...plan('Untagged', 'A weight loss plan', 'balanced', 'weight_loss'), gender: null };
+
+  const namesFor = async (catalogue: object[], questionnaire: object) => {
+    mockPrisma.dietPlan.findMany.mockResolvedValue(catalogue);
+    mockPrisma.questionnaire.findFirst.mockResolvedValue(questionnaire);
+    const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) };
+    const token = jwt.sign({ userId: 'u1' }, config.jwt.secret, { algorithm: 'HS256' });
+    await diets.getAllDietPlans({ headers: { authorization: `Bearer ${token}` }, query: {}, params: {} } as any, res);
+    return (res.json.mock.calls[0][0].data as { name: string }[]).map((p) => p.name).sort();
+  };
+
+  it('lists plans for the user gender and for everyone', async () => {
+    const all = [forHer, forHim, forAll, untagged];
+    expect(await namesFor(all, { goal: 'Lose weight', gender: 'Female' })).toEqual(['For All', 'For Her', 'Untagged']);
+    expect(await namesFor(all, { goal: 'Lose weight', gender: 'male' })).toEqual(['For All', 'For Him', 'Untagged']);
+    // Anyone else sees every plan.
+    expect(await namesFor(all, { goal: 'Lose weight', gender: 'non_binary' })).toEqual(['For All', 'For Her', 'For Him', 'Untagged']);
+  });
+
+  it('keeps the list when no plan is for the user gender', async () => {
+    expect(await namesFor([forHim], { goal: 'Lose weight', gender: 'female' })).toEqual(['For Him']);
+  });
+});

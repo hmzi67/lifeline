@@ -5,6 +5,7 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { config } from '../config/index.js';
 import { canSee, listedDietPlans } from '../utils/contentStatus.js';
 import { GOAL_NAME_WORDS, PLAN_GOALS, parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
+import { parsePlanGender, planSuitsGender, userGenderKey } from '../utils/planGender.js';
 
 interface DietPlanQuery {
   query?: string;
@@ -16,6 +17,8 @@ interface CreateDietPlanBody {
   name: string;
   goal?: string | null;
   calories?: number;
+  caloriesMin?: number | string | null;
+  caloriesMax?: number | string | null;
   duration?: string;
   description?: string;
   image?: string;
@@ -27,6 +30,8 @@ interface UpdateDietPlanBody {
   name?: string;
   goal?: string | null;
   calories?: number;
+  caloriesMin?: number | string | null;
+  caloriesMax?: number | string | null;
   duration?: string;
   description?: string;
   image?: string;
@@ -55,6 +60,28 @@ const BMI_CATEGORY_KEYWORDS: Record<string, string[]> = {
 // Sent to clients as `category`, which current app builds already search when filtering plans.
 export const DIET_PLAN_GOALS = PLAN_GOALS;
 const parseGoal = parsePlanGoal;
+
+/** A bound of a plan's daily calorie range: undefined when not sent, null to clear it. */
+const parseCalorieBound = (value: unknown, label: string): number | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const kcal = Number(value);
+  if (!Number.isInteger(kcal) || kcal < 500 || kcal > 10000) throw new Error(`${label} must be a whole number from 500 to 10000`);
+  return kcal;
+};
+
+/**
+ * The calorie range to save, checked against what the plan has now (an update may send one bound):
+ * min not above max. Throws a message for the admin.
+ */
+const parseCalorieRange = (body: { caloriesMin?: unknown; caloriesMax?: unknown }, current: { caloriesMin: number | null; caloriesMax: number | null } | null) => {
+  const caloriesMin = parseCalorieBound(body.caloriesMin, 'Min calories');
+  const caloriesMax = parseCalorieBound(body.caloriesMax, 'Max calories');
+  const min = caloriesMin === undefined ? current?.caloriesMin ?? null : caloriesMin;
+  const max = caloriesMax === undefined ? current?.caloriesMax ?? null : caloriesMax;
+  if (min !== null && max !== null && min > max) throw new Error('Min calories must not be more than max calories');
+  return { caloriesMin, caloriesMax };
+};
 
 const withCategory = <T extends { goal?: string | null }>(plan: T): T & { category: string | null } => ({
   ...plan,
@@ -185,6 +212,7 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
         where: { userId },
         select: {
           goal: true,
+          gender: true,
           dietType: true,
           height: true,
           heightUnit: true,
@@ -219,6 +247,11 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
             return includesAnyKeyword(buildPlanSearchText(plan), goalKeywords);
           });
         }
+
+        // Plans for everyone and for the user's gender; something rather than nothing if none fit.
+        const genderKey = userGenderKey(questionnaire.gender);
+        const forGender = personalizedDietPlans.filter((plan) => planSuitsGender(plan.gender, genderKey));
+        if (forGender.length) personalizedDietPlans = forGender;
 
         if (bmiCategory || selectedCuisine) {
           const categoryKeywords = bmiCategory ? BMI_CATEGORY_KEYWORDS[bmiCategory] : [];
@@ -315,8 +348,12 @@ export const createDietPlan = async (req: Request<{}, {}, CreateDietPlanBody>, r
     }
 
     let goal: string | null | undefined;
+    let range: ReturnType<typeof parseCalorieRange>;
+    let targetGender: string | null | undefined;
     try {
       goal = parseGoal(req.body.goal);
+      range = parseCalorieRange(req.body, null);
+      targetGender = parsePlanGender(gender);
     } catch (e) {
       res.status(400).json({ success: false, message: (e as Error).message });
       return;
@@ -326,11 +363,13 @@ export const createDietPlan = async (req: Request<{}, {}, CreateDietPlanBody>, r
       data: {
         name,
         calories: calories || null,
+        caloriesMin: range.caloriesMin ?? null,
+        caloriesMax: range.caloriesMax ?? null,
         duration: duration || null,
         description: description || null,
         image: image || null,
         cuisineName: cuisineName || null,
-        gender: gender || null,
+        gender: targetGender ?? null,
         goal: goal ?? null,
       }
     });
@@ -370,22 +409,33 @@ export const updateDietPlan = async (req: Request<{ id: string }, {}, UpdateDiet
     }
 
     let goal: string | null | undefined;
+    let range: ReturnType<typeof parseCalorieRange>;
+    let targetGender: string | null | undefined;
     try {
       goal = parseGoal(req.body.goal);
+      range = parseCalorieRange(req.body, existingDietPlan);
+      targetGender = parsePlanGender(gender);
     } catch (e) {
       res.status(400).json({ success: false, message: (e as Error).message });
       return;
     }
 
-    const updateData: Partial<CreateDietPlanBody> = {};
+    const updateData: Partial<Omit<CreateDietPlanBody, 'caloriesMin' | 'caloriesMax' | 'gender'>> & {
+      caloriesMin?: number | null;
+      caloriesMax?: number | null;
+      gender?: string | null;
+    } = {};
     if (goal !== undefined) updateData.goal = goal;
     if (name !== undefined) updateData.name = name;
     if (calories !== undefined) updateData.calories = calories;
+    if (range.caloriesMin !== undefined) updateData.caloriesMin = range.caloriesMin;
+    if (range.caloriesMax !== undefined) updateData.caloriesMax = range.caloriesMax;
     if (duration !== undefined) updateData.duration = duration;
     if (description !== undefined) updateData.description = description;
     if (image !== undefined) updateData.image = image;
     if (cuisineName !== undefined) updateData.cuisineName = cuisineName;
-    if (gender !== undefined) updateData.gender = gender;
+    // Null clears it: the plan is then for everyone.
+    if (targetGender !== undefined) updateData.gender = targetGender;
 
     const updatedDietPlan = await prisma.dietPlan.update({
       where: { id },

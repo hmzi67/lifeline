@@ -46,6 +46,24 @@ describe('batch input', () => {
     expect(createBatchSchema.safeParse({ ...base, settings: { ...base.settings, dietTypes: ['Carnivore'] } }).success).toBe(false);
     expect(createBatchSchema.safeParse({ ...base, settings: { ...base.settings, goals: [] } }).success).toBe(false);
   });
+
+  it('takes a daily calorie range and who the plans are for', () => {
+    const base = { kind: 'diet', mediaSource: 'ai_generated', planCount: 2, settings: { goals: ['weight_loss'], dietTypes: ['Keto'] } };
+    const withSettings = (settings: Record<string, unknown>) => createBatchSchema.safeParse({ ...base, settings: { ...base.settings, ...settings } });
+
+    const ranged = withSettings({ caloriesMin: 1600, caloriesMax: 1900, gender: 'female' });
+    expect(ranged.success && ranged.data.kind === 'diet' && ranged.data.settings).toMatchObject({ caloriesMin: 1600, caloriesMax: 1900, gender: 'female' });
+    const plain = createBatchSchema.parse(base);
+    expect(plain.kind === 'diet' && plain.settings.gender).toBe('all');
+
+    // Both or neither, min not above max, inside the limits, and a known gender.
+    expect(withSettings({ caloriesMax: 1600 }).error?.issues[0]?.message).toBe('Enter both min and max calories, or leave both empty');
+    expect(withSettings({ caloriesMin: 2000, caloriesMax: 1600 }).error?.issues[0]?.message).toBe('Min calories must not be more than max calories');
+    expect(withSettings({ caloriesMin: 900, caloriesMax: 1600 }).success).toBe(false);
+    expect(withSettings({ caloriesMin: 1600, caloriesMax: 5000 }).success).toBe(false);
+    expect(withSettings({ gender: 'other' }).success).toBe(false);
+    expect(withSettings({ caloriesMin: 1800, caloriesMax: 1800 }).success).toBe(true);
+  });
 });
 
 describe('job specs', () => {
@@ -65,6 +83,19 @@ describe('job specs', () => {
       'beginner/Legs/2',
     ]);
     expect(specs[4]).toEqual(expect.objectContaining({ position: 5, of: 5, weeks: 4 }));
+  });
+
+  it('gives every diet plan the calorie range and who it is for', () => {
+    const input = createBatchSchema.parse({
+      kind: 'diet',
+      mediaSource: 'stock',
+      planCount: 2,
+      settings: { goals: ['weight_loss'], dietTypes: ['Keto', 'Paleo'], caloriesMin: 1500, caloriesMax: 1800, gender: 'male' },
+    });
+    expect(buildJobSpecs(input).map((s) => [s.dietType, s.caloriesMin, s.caloriesMax, s.gender])).toEqual([
+      ['Keto', 1500, 1800, 'male'],
+      ['Paleo', 1500, 1800, 'male'],
+    ]);
   });
 });
 

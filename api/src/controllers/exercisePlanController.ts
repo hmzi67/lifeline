@@ -4,11 +4,12 @@ import { cursorArgs, cursorPage } from '../utils/pagination.js';
 import { canSee, FILLED_EXERCISE_PLANS, isAdminViewer, listedExercisePlans } from '../utils/contentStatus.js';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
+import { parsePlanGender, planGenderWhere, userGenderKey } from '../utils/planGender.js';
 
 /**
- * For a signed-in app user with a goal: plans made for that goal, plans with no goal (for
- * everyone), and plans the user has started. Nothing is filtered for admins, guests, users
- * without a known goal, or when no published plan would be left.
+ * For a signed-in app user: plans for their goal (or with no goal) and for their gender (or for
+ * everyone), plus plans the user has started. Nothing is filtered for admins, guests, users
+ * without a known goal or gender, or when no published plan would be left.
  */
 const goalFilterFor = async (req: Request) => {
   if (isAdminViewer(req)) return {};
@@ -21,15 +22,19 @@ const goalFilterFor = async (req: Request) => {
     return {};
   }
 
-  const questionnaire = await prisma.questionnaire.findFirst({ where: { userId }, select: { goal: true } });
+  const questionnaire = await prisma.questionnaire.findFirst({ where: { userId }, select: { goal: true, gender: true } });
   const goal = userGoalKey(questionnaire?.goal);
-  if (!goal) return {};
-
-  const forGoal = { OR: [{ goal }, { goal: null }] };
-  if (!(await prisma.exercisePlan.count({ where: { ...FILLED_EXERCISE_PLANS, ...forGoal } }))) return {};
+  const gender = userGenderKey(questionnaire?.gender);
+  const forGoal = goal ? { OR: [{ goal }, { goal: null }] } : null;
+  const forGender = gender ? planGenderWhere(gender) : null;
+  // One of them keeps its plain form; both must hold together.
+  const forUser = forGoal && forGender ? { AND: [forGoal, forGender] } : forGoal ?? forGender;
+  if (!forUser) return {};
+  if (!(await prisma.exercisePlan.count({ where: { ...FILLED_EXERCISE_PLANS, ...forUser } }))) return {};
 
   const started = await prisma.userActiveExercisePlan.findMany({ where: { userId }, select: { planId: true } });
-  return { OR: [...forGoal.OR, { id: { in: started.map((s) => s.planId) } }] };
+  const startedPlans = { id: { in: started.map((s) => s.planId) } };
+  return { OR: 'AND' in forUser ? [forUser, startedPlans] : [...forUser.OR, startedPlans] };
 };
 
 // Get all exercise plans
@@ -134,8 +139,10 @@ export const createExercisePlan = async (req: Request, res: Response): Promise<v
     }
 
     let goal: string | null | undefined;
+    let gender: string | null | undefined;
     try {
       goal = parsePlanGoal(req.body.goal);
+      gender = parsePlanGender(req.body.gender);
     } catch (e) {
       res.status(400).json({ success: false, message: (e as Error).message });
       return;
@@ -148,7 +155,8 @@ export const createExercisePlan = async (req: Request, res: Response): Promise<v
         image: image || null,
         level: level || null,
         durationWeeks: durationWeeks || null,
-        goal: goal ?? null
+        goal: goal ?? null,
+        gender: gender ?? null
       }
     });
 
@@ -186,8 +194,10 @@ export const updateExercisePlan = async (req: Request, res: Response): Promise<v
     }
 
     let goal: string | null | undefined;
+    let gender: string | null | undefined;
     try {
       goal = parsePlanGoal(req.body.goal);
+      gender = parsePlanGender(req.body.gender);
     } catch (e) {
       res.status(400).json({ success: false, message: (e as Error).message });
       return;
@@ -195,6 +205,7 @@ export const updateExercisePlan = async (req: Request, res: Response): Promise<v
 
     const updateData: any = {};
     if (goal !== undefined) updateData.goal = goal;
+    if (gender !== undefined) updateData.gender = gender;
     if (name !== undefined) updateData.name = name;
     if (description !== undefined) updateData.description = description;
     if (image !== undefined) updateData.image = image;

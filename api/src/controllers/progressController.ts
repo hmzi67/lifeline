@@ -7,6 +7,7 @@ import { DEFAULT_WATER_GOAL_UNIT, getDefaultWaterGoalAmount } from '../utils/wat
 import { config } from '../config/index.js';
 import { JOIN_STATUS } from '../services/challengeJoin.js';
 import { menuDayFor } from '../utils/planDays.js';
+import { inMealTimeOrder } from '../utils/mealOrder.js';
 
 const DEFAULT_WATER_GOAL_ML = 2500;
 
@@ -171,7 +172,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
     }> = [];
 
     if (currentDayPlan) {
-      for (const meal of currentDayPlan.dietPlanMeals) {
+      for (const meal of inMealTimeOrder(currentDayPlan.dietPlanMeals)) {
         mealBreakdown.push({
           mealType: meal.mealType.name,
           mealName: meal.name,
