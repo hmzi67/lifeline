@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import api from '@/lib/axios';
+import { parseRecipe, UNITS } from '@/lib/recipe';
 import { uploadFile } from '@/services/crudService';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -118,7 +119,6 @@ const DURATIONS = [
     { value: 'custom', label: 'Custom' },
 ];
 
-const UNITS = ['piece', 'grams', 'ml', 'cup', 'tbsp', 'tsp', 'slice', 'oz', 'kg', 'lb'];
 
 const CUISINES = [
     { value: 'indian', label: 'Indian' },
@@ -207,24 +207,6 @@ const SectionCard: React.FC<SectionCardProps> = ({ children, className = '' }) =
 // ─────────────────────────────────────────────────────────────────────────────
 // DietComponent
 // ─────────────────────────────────────────────────────────────────────────────
-
-// Splits a saved recipe back into ingredients and instructions (the reverse of
-// buildRecipeWithIngredients), so editing a plan doesn't nest "Instructions:" on every save.
-const parseRecipe = (recipe: string | null | undefined): { ingredients: Ingredient[]; instructions: string } => {
-    const text = (recipe || '').replace(/\r\n/g, '\n');
-    if (!text.startsWith('Ingredients:\n')) {
-        return { ingredients: [], instructions: text.startsWith('Instructions:\n') ? text.slice('Instructions:\n'.length) : text };
-    }
-    const [ingredientBlock, ...rest] = text.slice('Ingredients:\n'.length).split('\n\nInstructions:\n');
-    let id = Date.now();
-    const ingredients = ingredientBlock.split('\n').filter(line => line.startsWith('- ')).map(line => {
-        const [name, amount = ''] = line.slice(2).split(/:\s*/, 2);
-        const parts = amount.trim().split(/\s+/);
-        const unit = parts.length > 1 && UNITS.includes(parts[parts.length - 1]) ? parts.pop()! : 'grams';
-        return { id: id++, name: name.trim(), quantity: parts.join(' '), unit };
-    });
-    return { ingredients, instructions: rest.join('\n\nInstructions:\n') };
-};
 
 type View = 'list' | 'create';
 type Tab = 'plan-info' | 'meals' | 'preview';

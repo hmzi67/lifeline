@@ -7,6 +7,7 @@ import { balancePlanMacros, macroTargets } from './macros.js';
 import { checkCuisine, cuisineName } from './dietRules.js';
 import { checkDietPlan, defaultCalories, DietDayComputed, DietSpec, scalePortionsToTarget } from './validate.js';
 import { existingPlanNames } from './exerciseTools.js';
+import { PLAN_LENGTH_DAYS } from './constants.js';
 import type { NutritionSource } from './constants.js';
 import type { AgentState, ToolResult } from './agentTypes.js';
 
@@ -243,8 +244,13 @@ export const runDietTool = async (state: AgentState, name: string, args: unknown
   return { result: { error: `Unknown tool ${name}` }, summary: 'unknown tool' };
 };
 
+/**
+ * A meal's recipe in the format the admin's Diet editor saves and the app reads: an ingredient
+ * list, then the steps under "Instructions:" (without that heading the app shows no steps, and
+ * saving the plan in the Diet editor drops them). splitRecipe in revise.ts reads it back.
+ */
 export const recipeText = (meal: ComputedMeal) =>
-  `Ingredients:\n${meal.ingredientList.map((i) => `- ${i.name}: ${Math.round(i.grams)} g`).join('\n')}\n\n${meal.recipe}`;
+  `Ingredients:\n${meal.ingredientList.map((i) => `- ${i.name}: ${Math.round(i.grams)} g`).join('\n')}\n\nInstructions:\n${meal.recipe}`;
 
 /** Creates the draft plan, or replaces the days of the one this job already saved. */
 const writeDietPlanDraft = async (
@@ -263,7 +269,8 @@ const writeDietPlanDraft = async (
         description: plan.description,
         goal: spec.goal,
         calories: target,
-        duration: `${plan.days.length} days`,
+        // The app repeats the menu (plan.days) until the plan's length is reached.
+        duration: `${Math.max(PLAN_LENGTH_DAYS, plan.days.length)} days`,
         cuisineName: cuisineName(spec.cuisine),
       };
       let planId = state.planId;

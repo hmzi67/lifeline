@@ -28,17 +28,21 @@ export const revisedSpec = (spec: Record<string, unknown>) => {
   return { ...rest, brief: [rest.brief, ideas].filter(Boolean).join('\n') };
 };
 
-/** Parses the ingredient list our draft writer puts at the top of a meal's recipe. */
+/**
+ * Parses the ingredient list our draft writer puts at the top of a meal's recipe, and the steps
+ * after it (under "Instructions:"; recipes saved before 2026-11-28 have no heading). Amounts may
+ * read "120 g" or, once the admin's Diet editor has saved the plan, "120 grams".
+ */
 export const splitRecipe = (recipe: string | null) => {
-  const text = recipe ?? '';
+  const text = (recipe ?? '').replace(/\r\n/g, '\n');
   const match = /^Ingredients:\n((?:- .+\n?)+)\n?([\s\S]*)$/.exec(text);
-  if (!match) return { ingredients: [], recipe: text.trim() };
+  if (!match) return { ingredients: [], recipe: text.trim().replace(/^Instructions:\n/, '') };
   const ingredients = match[1]
     .split('\n')
-    .map((line) => /^- (.+): (\d+(?:\.\d+)?) g$/.exec(line.trim()))
+    .map((line) => /^- (.+): (\d+(?:\.\d+)?) (?:g|grams)$/.exec(line.trim()))
     .filter((m): m is RegExpExecArray => !!m)
     .map((m) => ({ name: m[1], grams: Number(m[2]) }));
-  return { ingredients, recipe: match[2].trim() };
+  return { ingredients, recipe: match[2].trim().replace(/^Instructions:\n/, '') };
 };
 
 export const loadDietDraft = async (planId: string): Promise<DietPlanDraft | null> => {

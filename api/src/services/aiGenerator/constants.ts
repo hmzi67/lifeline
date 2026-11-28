@@ -42,6 +42,9 @@ const GOAL_BRIEFS: Record<string, string> = {
     'regular, steady meals at maintenance calories that keep energy even through the day: whole grains, pulses, nuts, seeds, leafy greens, yoghurt, and oily fish where the diet type allows it, with little caffeine, sugar or fried food. Describe the plan as supporting a calm daily routine and make no medical claims',
 };
 
+/** How long an AI diet plan runs; its menu (the batch's `days`) repeats over it in the app. */
+export const PLAN_LENGTH_DAYS = 28;
+
 /** A goal as the model reads it: the key, plus what it means for the goals whose key doesn't say. */
 export const goalText = (goal: string) => (GOAL_BRIEFS[goal] ? `${goal} (${GOAL_BRIEFS[goal]})` : goal);
 export const DIET_TYPES = [

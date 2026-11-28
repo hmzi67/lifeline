@@ -572,7 +572,7 @@ const addMedia = async (
   for (const meal of meals) {
     byName.set(meal.name, [...(byName.get(meal.name) ?? []), meal.id]);
     // The recipe starts with "- ingredient: 120 g" lines; the main ones tell the picture what is on the plate.
-    const items = [...(meal.recipe ?? '').matchAll(/^- (.+?): \d+ g$/gm)].map(m => m[1]);
+    const items = [...(meal.recipe ?? '').matchAll(/^- (.+?): \d+ (?:g|grams)$/gm)].map(m => m[1]);
     if (items.length && !madeWith.has(meal.name))
       madeWith.set(meal.name, items.slice(0, 5).join(', '));
   }
