@@ -19,7 +19,7 @@ import {
     verify,
 } from '../controllers/authController.js';
 import { validateBody } from '../middleware/validateRequest.js';
-import { appleMobileBody, emailBody, googleMobileBody, oauthExchangeBody, refreshTokenBody, resetPasswordBody, verifyEmailBody } from '../validators/accountSchemas.js';
+import { appleMobileBody, emailBody, googleMobileBody, logoutBody, oauthExchangeBody, refreshTokenBody, resetPasswordBody, verifyEmailBody } from '../validators/accountSchemas.js';
 
 const authRoute = Router();
 
@@ -51,7 +51,7 @@ const otpLimiter = rateLimit({
 // Authentication routes
 authRoute.post('/login', authLimiter, login);
 authRoute.post('/signup', authLimiter, signup);
-authRoute.post('/logout', validateBody(refreshTokenBody), logout);
+authRoute.post('/logout', validateBody(logoutBody), logout);
 authRoute.post('/refresh-token', validateBody(refreshTokenBody), refreshToken);
 authRoute.get('/me', getCurrentUser);
 

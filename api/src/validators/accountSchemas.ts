@@ -13,6 +13,8 @@ export const verifyEmailBody = z.object({ email, otp });
 export const resetPasswordBody = z.object({ email, otp, newPassword: password });
 // Native clients send the refresh token in the body; the web uses the cookie.
 export const refreshTokenBody = z.object({ refreshToken: token });
+// The phone also sends its push token, so the signed-out account stops getting pushes there.
+export const logoutBody = z.object({ refreshToken: token, pushToken: text(4096) });
 export const oauthExchangeBody = z.object({ code: text(512) });
 export const googleMobileBody = z.object({ idToken: token });
 export const appleMobileBody = z.object({

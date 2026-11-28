@@ -44,6 +44,12 @@ jest.mock('../../../services/tokenStorage', () => ({ TokenStorage: {
 } }));
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('../../../services/connectivity', () => ({ isDeviceOnline: () => true }));
+// The phone's push token (Firebase), which the app sends with its logout request.
+jest.mock('../../../services/pushMessaging', () => ({
+  pushTokenForSignOut: jest.fn(async () => 'fcm-synthetic'),
+  forgetRegisteredPushToken: jest.fn(),
+  rememberRegisteredPushToken: jest.fn(),
+}));
 
 process.env.UPLOAD_PATH = path.resolve(__dirname, '../../../reports/security-assessment/uploads');
 process.env.RATE_LIMIT_MAX_REQUESTS = '1000';
@@ -163,8 +169,18 @@ describe('Mobile API service to backend over real loopback HTTP (DB/native stora
     await MobileAuth.storeTokens(session.accessToken, session.refreshToken);
     const profile = await mobileApi.apiCall('/user/profile');
     expect(profile.success).toBe(true);
+    // The session the phone signs out of.
+    mockPrisma.refreshToken.findUnique.mockResolvedValueOnce({ id: 'synthetic-refresh', replacedById: null, userId: user.id });
     await MobileAuth.logout();
     expect(mockMobileTokens).toEqual({});
+    // The server is told in the background, after the phone is signed out. It forgets this
+    // phone's push token for the account signing out, and only that token.
+    for (const end = Date.now() + 2000; !mockPrisma.appSetting.deleteMany.mock.calls.length && Date.now() < end;) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    expect(mockPrisma.appSetting.deleteMany).toHaveBeenCalledWith({
+      where: { scope: `user:${user.id}`, key: 'push_token', value: 'fcm-synthetic' },
+    });
   });
   it('rotates an expired session through the actual refresh controller and retries the profile', async () => {
     mockMobileTokens.accessToken = jwt.sign({ userId: user.id }, accessSecret, { expiresIn: -1 });

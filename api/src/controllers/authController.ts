@@ -568,14 +568,23 @@ export const logout = async (req: Request, res: Response) => {
   try {
     // Accept refresh token from request body (for React Native) or cookie (for web)
     const refreshToken = req.body?.refreshToken || readCookie(req, 'refreshToken');
+    const pushToken = typeof req.body?.pushToken === 'string' ? req.body.pushToken : null;
 
     if (refreshToken) {
       // Remove the token and the rest of its session: the token it replaced and its replacement.
       const stored = await prisma.refreshToken.findUnique({
         where: { token: refreshToken },
-        select: { id: true, replacedById: true },
+        select: { id: true, replacedById: true, userId: true },
       });
       if (stored) {
+        // The phone signing out keeps its push token (deleting it there raced a quick sign-in),
+        // so the server forgets it for this account. Only that token: the account may still be
+        // signed in on another phone.
+        if (pushToken) {
+          await prisma.appSetting.deleteMany({
+            where: { scope: `user:${stored.userId}`, key: 'push_token', value: pushToken },
+          });
+        }
         await prisma.refreshToken.deleteMany({
           where: {
             OR: [

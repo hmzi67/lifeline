@@ -9,6 +9,7 @@ const mockPrisma = {
     updateMany: jest.fn(),
     delete: jest.fn(),
   },
+  appSetting: { deleteMany: jest.fn() },
   $transaction: jest.fn(),
 };
 
@@ -99,5 +100,30 @@ describe('refresh token cookie (web)', () => {
       where: { OR: [{ id: 'stored' }, { replacedById: 'stored' }] },
     });
     expect(response.cleared).toContain('refreshToken');
+    expect(mockPrisma.appSetting.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("forgets the signing-out phone's push token for that account only", async () => {
+    mockPrisma.appSetting.deleteMany.mockReset();
+    mockPrisma.refreshToken.findUnique.mockResolvedValue({ id: 'stored', replacedById: null, userId: 'user-1' });
+    const response = createResponse();
+
+    await logout({ headers: {}, body: { refreshToken: token, pushToken: 'fcm-token-1' } } as any, response);
+
+    expect(response.statusCode).toBe(200);
+    expect(mockPrisma.appSetting.deleteMany).toHaveBeenCalledWith({
+      where: { scope: 'user:user-1', key: 'push_token', value: 'fcm-token-1' },
+    });
+  });
+
+  it('forgets no push token when the session is unknown', async () => {
+    mockPrisma.appSetting.deleteMany.mockReset();
+    mockPrisma.refreshToken.findUnique.mockResolvedValue(null);
+    const response = createResponse();
+
+    await logout({ headers: {}, body: { refreshToken: 'unknown', pushToken: 'fcm-token-1' } } as any, response);
+
+    expect(response.statusCode).toBe(200);
+    expect(mockPrisma.appSetting.deleteMany).not.toHaveBeenCalled();
   });
 });
