@@ -12,6 +12,7 @@ const jwt = require('jsonwebtoken');
 const { config } = require('../src/config/index');
 const plans = require('../src/controllers/exercisePlanController') as typeof import('../src/controllers/exercisePlanController');
 const { userGoalKey } = require('../src/utils/planGoals') as typeof import('../src/utils/planGoals');
+const { FILLED_EXERCISE_PLANS } = require('../src/utils/contentStatus') as typeof import('../src/utils/contentStatus');
 
 const res = () => {
   const r: any = {};
@@ -52,21 +53,24 @@ it.each([
 
 it("shows a signed-in user the plans for their goal, for everyone, and the ones they started", async () => {
   expect(await listWhere({ headers: { authorization: bearer() } })).toEqual({
-    status: 'published',
+    ...FILLED_EXERCISE_PLANS,
     OR: [{ goal: 'weight_loss' }, { goal: null }, { id: { in: ['started-1'] } }],
   });
+  // Only plans with workouts count when deciding whether the goal has any.
+  expect(mockPrisma.exercisePlan.count.mock.calls[0][0].where).toEqual({ ...FILLED_EXERCISE_PLANS, OR: [{ goal: 'weight_loss' }, { goal: null }] });
 });
 
-it('shows every plan when none would be left for the goal', async () => {
+it('shows every filled plan when none would be left for the goal', async () => {
   mockPrisma.exercisePlan.count.mockResolvedValue(0);
-  expect(await listWhere({ headers: { authorization: bearer() } })).toEqual({ status: 'published' });
+  expect(await listWhere({ headers: { authorization: bearer() } })).toEqual(FILLED_EXERCISE_PLANS);
 });
 
-it('does not filter guests, users without a goal, or admins', async () => {
-  expect(await listWhere({})).toEqual({ status: 'published' });
+it('lists only plans with workouts, without a goal filter for guests, users without a goal, or admins', async () => {
+  expect(await listWhere({})).toEqual(FILLED_EXERCISE_PLANS);
+  expect(FILLED_EXERCISE_PLANS).toEqual({ status: 'published', exercisePlanWeeks: { some: { exercisePlanSchedule: { some: {} } } } });
 
   mockPrisma.questionnaire.findFirst.mockResolvedValue(null);
-  expect(await listWhere({ headers: { authorization: bearer() } })).toEqual({ status: 'published' });
+  expect(await listWhere({ headers: { authorization: bearer() } })).toEqual(FILLED_EXERCISE_PLANS);
 
   mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal: 'Lose weight' });
   expect(await listWhere({ headers: { authorization: bearer() }, viewerIsAdmin: true })).toEqual({});

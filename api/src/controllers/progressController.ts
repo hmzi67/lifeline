@@ -6,6 +6,7 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { DEFAULT_WATER_GOAL_UNIT, getDefaultWaterGoalAmount } from '../utils/waterGoal.js';
 import { config } from '../config/index.js';
 import { JOIN_STATUS } from '../services/challengeJoin.js';
+import { menuDayFor } from '../utils/planDays.js';
 
 const DEFAULT_WATER_GOAL_ML = 2500;
 
@@ -156,10 +157,9 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
     const diffTime = Math.abs(today.getTime() - planStartDate.getTime());
     const currentDay = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
 
-    // Get the diet plan day for the current day (used for planned meal display)
-    const currentDayPlan = activeDietPlan.diet.dietPlanDays.find(
-      (day) => day.dayNumber === (activeDietPlan.currentDay || currentDay)
-    );
+    // Get the diet plan day for the current day (used for planned meal display); the menu repeats.
+    const { dietPlanDays, duration } = activeDietPlan.diet;
+    const currentDayPlan = menuDayFor(dietPlanDays, activeDietPlan.currentDay || currentDay, duration);
 
     // Planned meals for today (shown in "Today's Plan" section)
     const mealBreakdown: Array<{
@@ -196,7 +196,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
       for (let i = 0; i < rangeDays; i++) {
         const dayStart = new Date(firstDay.getTime() + i * 86400000);
         const dayNum = Math.ceil((dayStart.getTime() - planStartDate.getTime()) / 86400000) + 1;
-        const dayPlan = activeDietPlan.diet.dietPlanDays.find((d) => d.dayNumber === dayNum);
+        const dayPlan = menuDayFor(dietPlanDays, dayNum, duration);
         const dayMeals: typeof mealBreakdown = (dayPlan?.dietPlanMeals ?? []).map((meal) => ({
           mealType: meal.mealType.name,
           mealName: meal.name,

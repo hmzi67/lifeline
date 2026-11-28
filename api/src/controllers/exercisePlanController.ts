@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
-import { canSee, isAdminViewer, PUBLISHED_ONLY, visibleTo } from '../utils/contentStatus.js';
+import { canSee, FILLED_EXERCISE_PLANS, isAdminViewer, listedExercisePlans } from '../utils/contentStatus.js';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
 
@@ -26,7 +26,7 @@ const goalFilterFor = async (req: Request) => {
   if (!goal) return {};
 
   const forGoal = { OR: [{ goal }, { goal: null }] };
-  if (!(await prisma.exercisePlan.count({ where: { ...PUBLISHED_ONLY, ...forGoal } }))) return {};
+  if (!(await prisma.exercisePlan.count({ where: { ...FILLED_EXERCISE_PLANS, ...forGoal } }))) return {};
 
   const started = await prisma.userActiveExercisePlan.findMany({ where: { userId }, select: { planId: true } });
   return { OR: [...forGoal.OR, { id: { in: started.map((s) => s.planId) } }] };
@@ -36,7 +36,7 @@ const goalFilterFor = async (req: Request) => {
 export const getAllExercisePlans = async (req: Request, res: Response): Promise<void> => {
   try {
     const exercisePlansPage = await prisma.exercisePlan.findMany({
-      where: { ...visibleTo(req), ...(await goalFilterFor(req)) },
+      where: { ...listedExercisePlans(req), ...(await goalFilterFor(req)) },
       ...cursorArgs(req.query),
       orderBy: { id: 'asc' },
       include: {

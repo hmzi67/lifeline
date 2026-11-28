@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { config } from '../config/index.js';
-import { canSee, visibleTo } from '../utils/contentStatus.js';
+import { canSee, listedDietPlans } from '../utils/contentStatus.js';
 import { GOAL_NAME_WORDS, PLAN_GOALS, parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
 
 interface DietPlanQuery {
@@ -157,7 +157,7 @@ const getBmiCategory = (bmi: number): string => {
 export const getAllDietPlans = async (req: Request, res: Response): Promise<void> => {
   try {
     const dietPlans = await prisma.dietPlan.findMany({
-      where: visibleTo(req),
+      where: listedDietPlans(req),
       // shortcut: personalization filters and ranks every plan in memory, so it reads at most 500 rows; page it in the database if the catalog outgrows that.
       take: 500,
       include: {
@@ -473,7 +473,7 @@ export const searchDietPlans = async (req: Request<{}, {}, {}, DietPlanQuery>, r
   try {
     const { query, calories, duration } = req.query;
 
-    const whereClause: any = { ...visibleTo(req) };
+    const whereClause: any = { ...listedDietPlans(req) };
 
     if (query) {
       whereClause.name = {

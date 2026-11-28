@@ -63,3 +63,11 @@ it('sends a goal plan with its label as the category', async () => {
   const [maintenance] = await listFor('Modify your Diet');
   expect(maintenance.category).toBe('modify your diet');
 });
+
+it('asks only for plans that have meals, so an empty plan stays out of the app', async () => {
+  await listFor('Lose weight');
+  expect(mockPrisma.dietPlan.findMany.mock.calls.at(-1)[0].where).toEqual({
+    status: 'published',
+    dietPlanDays: { some: { dietPlanMeals: { some: {} } } },
+  });
+});

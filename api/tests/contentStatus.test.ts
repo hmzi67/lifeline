@@ -49,11 +49,14 @@ describe('detectAdmin', () => {
 });
 
 describe('diet plans and drafts', () => {
-  it('lists only published plans for app users, everything for admins', async () => {
+  it('lists only published plans with meals for app users, everything for admins', async () => {
     mockPrisma.dietPlan.findMany.mockResolvedValue([]);
 
     await getAllDietPlans({ query: {}, headers: {} } as any, mockResponse());
-    expect(mockPrisma.dietPlan.findMany.mock.calls[0][0].where).toEqual({ status: 'published' });
+    expect(mockPrisma.dietPlan.findMany.mock.calls[0][0].where).toEqual({
+      status: 'published',
+      dietPlanDays: { some: { dietPlanMeals: { some: {} } } },
+    });
 
     await getAllDietPlans({ query: {}, headers: {}, viewerIsAdmin: true } as any, mockResponse());
     expect(mockPrisma.dietPlan.findMany.mock.calls[1][0].where).toEqual({});
