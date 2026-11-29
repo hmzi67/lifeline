@@ -37,6 +37,7 @@ export const exerciseBody = z.object({
   videoUrl: url,
   difficulty: text(50),
   caloriesBurnEstimate: numeric,
+  met: numeric,
 });
 
 export const exerciseDetailBody = z.object({

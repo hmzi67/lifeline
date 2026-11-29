@@ -427,6 +427,10 @@ model Exercise {
   videoUrl             String?                @map("video_url") @db.Text
   difficulty           String?                @db.VarChar(20)
   caloriesBurnEstimate Int?                   @map("calories_burn_estimate")
+  /// Intensity in METs (Compendium of Physical Activities); calories come from this, the time
+  /// done and the user's weight (utils/exerciseCalories). caloriesBurnEstimate is kcal for
+  /// `duration` at 70 kg, kept for older app builds.
+  met                  Decimal?               @db.Decimal(4, 1)
   /// Labels the AI generator's rule checks use: { position: standing|seated|floor,
   /// impact: low|high, equipment: string[] }. Null until an exercise has been labelled.
   tags                 Json?

@@ -3,6 +3,7 @@ export {};
 const mockPrisma: any = {
   userExerciseProgress: { findMany: jest.fn() },
   userDailyRoutine: { findMany: jest.fn().mockResolvedValue([]) },
+  questionnaire: { findFirst: jest.fn().mockResolvedValue({ weight: 70 }) },
 };
 
 jest.mock('@prisma/client', () => ({

@@ -8,6 +8,13 @@ import { config } from '../config/index.js';
 import { JOIN_STATUS } from '../services/challengeJoin.js';
 import { menuDayFor } from '../utils/planDays.js';
 import { inMealTimeOrder } from '../utils/mealOrder.js';
+import { rowKcal } from '../utils/exerciseCalories.js';
+
+/** The user's weight in kg from onboarding, for calories burned; undefined uses the default. */
+const userWeightKg = async (userId: string): Promise<number | undefined> => {
+  const answers = await prisma.questionnaire.findFirst({ where: { userId }, select: { weight: true } });
+  return answers?.weight ?? undefined;
+};
 
 const DEFAULT_WATER_GOAL_ML = 2500;
 
@@ -280,6 +287,7 @@ export const getExerciseActiveDays = async (req: Request, res: Response) => {
     const endOfWeek = new Date(weekStartLocal + 7 * 86400000 + shift - 1);
 
     // Get user's exercise progress for this week
+    const weightKg = await userWeightKg(userId);
     const exerciseProgress = await prisma.userExerciseProgress.findMany({
       where: {
         userId,
@@ -294,10 +302,14 @@ export const getExerciseActiveDays = async (req: Request, res: Response) => {
         exerciseSchedule: {
           select: {
             dayOfWeek: true,
+            sets: true,
+            duration: true,
             exercise: {
               select: {
                 name: true,
-                caloriesBurnEstimate: true,
+                purpose: true,
+                duration: true,
+                met: true,
               },
             },
           },
@@ -343,7 +355,7 @@ export const getExerciseActiveDays = async (req: Request, res: Response) => {
         exercisesCompleted: completedOnDay.length,
         exercises: completedOnDay.map((p) => ({
           name: p.exerciseSchedule.exercise.name,
-          caloriesBurned: p.exerciseSchedule.exercise.caloriesBurnEstimate,
+          caloriesBurned: rowKcal(p.exerciseSchedule, weightKg),
         })),
       };
     });
@@ -775,7 +787,7 @@ export const getProgressSummary = async (req: Request, res: Response) => {
               exercisePlanWeeks: {
                 include: {
                   exercisePlanSchedule: {
-                    include: { exercise: { select: { name: true, caloriesBurnEstimate: true } } },
+                    include: { exercise: { select: { name: true, purpose: true, duration: true, met: true } } },
                     orderBy: { orderIndex: 'asc' },
                   },
                 },
@@ -816,6 +828,7 @@ export const getProgressSummary = async (req: Request, res: Response) => {
     const currentWeek = activeExercisePlan?.plan.exercisePlanWeeks.find(
       (week) => week.weekNumber === activeExercisePlan.currentWeek,
     );
+    const summaryWeightKg = await userWeightKg(userId);
     const todaysSchedule = (currentWeek?.exercisePlanSchedule ?? []).filter(
       (item) => item.dayOfWeek.toLowerCase() === weekdayName.toLowerCase(),
     );
@@ -823,7 +836,7 @@ export const getProgressSummary = async (req: Request, res: Response) => {
       ? {
           planName: activeExercisePlan.plan.name,
           exercises: todaysSchedule.map((item) => item.exercise.name).filter(Boolean),
-          calories: todaysSchedule.reduce((sum, item) => sum + (item.exercise.caloriesBurnEstimate || 0), 0),
+          calories: todaysSchedule.reduce((sum, item) => sum + rowKcal(item, summaryWeightKg), 0),
           isRestDay: todaysSchedule.length === 0,
         }
       : null;

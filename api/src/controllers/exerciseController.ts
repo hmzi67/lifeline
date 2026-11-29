@@ -2,6 +2,19 @@ import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
 import { canSee, visibleTo } from '../utils/contentStatus.js';
+import { durationSeconds, exerciseKcal, metForExercise } from '../utils/exerciseCalories.js';
+
+/** A usable MET from the request, if any. */
+const metFrom = (value: unknown): number | null => {
+  const met = Number(value);
+  return Number.isFinite(met) && met >= 1 && met <= 20 ? Math.round(met * 10) / 10 : null;
+};
+
+/** kcal for the exercise's own duration at 70 kg (what older app builds show), or null if untimed. */
+const caloriesFor = (met: number, duration: string | null | undefined): number | null => {
+  const seconds = durationSeconds(duration);
+  return seconds > 0 ? Math.max(1, exerciseKcal(met, seconds)) : null;
+};
 
 interface ExerciseQuery {
   query?: string;
@@ -18,6 +31,8 @@ interface CreateExerciseBody {
   videoUrl?: string;
   difficulty?: string;
   caloriesBurnEstimate?: number;
+  /** Intensity in METs; calories are worked out from it (utils/exerciseCalories). */
+  met?: number | string;
 }
 
 interface UpdateExerciseBody {
@@ -29,6 +44,8 @@ interface UpdateExerciseBody {
   videoUrl?: string;
   difficulty?: string;
   caloriesBurnEstimate?: number;
+  /** Intensity in METs; calories are worked out from it (utils/exerciseCalories). */
+  met?: number | string;
 }
 
 // Get all exercises
@@ -123,7 +140,7 @@ export const getExerciseById = async (req: Request, res: Response): Promise<void
 // Create new exercise
 export const createExercise = async (req: Request<{}, {}, CreateExerciseBody>, res: Response): Promise<void> => {
   try {
-    const { name, purpose, description, image, duration, videoUrl, difficulty, caloriesBurnEstimate } = req.body;
+    const { name, purpose, description, image, duration, videoUrl, difficulty, met: rawMet } = req.body;
 
     // Validation
     if (!name) {
@@ -134,6 +151,8 @@ export const createExercise = async (req: Request<{}, {}, CreateExerciseBody>, r
       return;
     }
 
+    // Calories always follow from intensity and time, so they can't contradict each other.
+    const met = metFrom(rawMet) ?? metForExercise(name, purpose);
     const exercise = await prisma.exercise.create({
       data: {
         name,
@@ -143,7 +162,8 @@ export const createExercise = async (req: Request<{}, {}, CreateExerciseBody>, r
         duration: duration || null,
         videoUrl: videoUrl || null,
         difficulty: difficulty || null,
-        caloriesBurnEstimate: caloriesBurnEstimate || null
+        met,
+        caloriesBurnEstimate: caloriesFor(met, duration),
       }
     });
 
@@ -166,7 +186,7 @@ export const createExercise = async (req: Request<{}, {}, CreateExerciseBody>, r
 export const updateExercise = async (req: Request<{ id: string }, {}, UpdateExerciseBody>, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { name, purpose, description, image, duration, videoUrl, difficulty, caloriesBurnEstimate } = req.body;
+    const { name, purpose, description, image, duration, videoUrl, difficulty, met: rawMet } = req.body;
 
     // Check if exercise exists
     const existingExercise = await prisma.exercise.findUnique({
@@ -181,7 +201,7 @@ export const updateExercise = async (req: Request<{ id: string }, {}, UpdateExer
       return;
     }
 
-    const updateData: Partial<CreateExerciseBody> = {};
+    const updateData: Partial<CreateExerciseBody> & { met?: number } = {};
     if (name !== undefined) updateData.name = name;
     if (purpose !== undefined) updateData.purpose = purpose;
     if (description !== undefined) updateData.description = description;
@@ -189,7 +209,12 @@ export const updateExercise = async (req: Request<{ id: string }, {}, UpdateExer
     if (duration !== undefined) updateData.duration = duration;
     if (videoUrl !== undefined) updateData.videoUrl = videoUrl;
     if (difficulty !== undefined) updateData.difficulty = difficulty;
-    if (caloriesBurnEstimate !== undefined) updateData.caloriesBurnEstimate = caloriesBurnEstimate;
+    // A new MET or duration recalculates the stored calories (kept for older app builds).
+    const met = metFrom(rawMet)
+      ?? (existingExercise.met != null ? Number(existingExercise.met) : metForExercise(name ?? existingExercise.name, purpose ?? existingExercise.purpose));
+    updateData.met = met;
+    const calories = caloriesFor(met, duration ?? existingExercise.duration);
+    if (calories != null) updateData.caloriesBurnEstimate = calories;
 
     const updatedExercise = await prisma.exercise.update({
       where: { id },

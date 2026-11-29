@@ -5,6 +5,7 @@ import type { ToolDefinition } from './openai.js';
 import { EXERCISE_IMPACTS, EXERCISE_POSITIONS, ExerciseTags } from './constants.js';
 import { checkExercisePlan, ExercisePlanDraft, ExerciseSpec, KnownExercise, WEEKDAYS } from './validate.js';
 import type { AgentState, ToolResult } from './agentTypes.js';
+import { durationSeconds, exerciseKcal } from '../../utils/exerciseCalories.js';
 
 /** Names compared loosely so "Push-Ups", "push up" and "Pushups" count as one exercise. */
 export const normalizeExerciseName = (name: string) =>
@@ -22,7 +23,7 @@ const createExerciseArgs = z.object({
   instructions: z.string().trim().min(10).max(4000),
   difficulty: z.enum(['beginner', 'intermediate', 'advanced']),
   durationPerSet: z.string().trim().max(50),
-  caloriesBurnEstimate: z.number().int().min(1).max(2000),
+  met: z.number().min(1.5).max(14),
   position: z.enum(EXERCISE_POSITIONS),
   impact: z.enum(EXERCISE_IMPACTS),
   equipment: z.array(z.string().trim().min(2).max(40)).max(6),
@@ -126,12 +127,12 @@ export const exerciseToolDefinitions: ToolDefinition[] = [
           instructions: { type: 'string', description: 'Numbered step-by-step form cues, including a safety cue' },
           difficulty: { type: 'string', enum: ['beginner', 'intermediate', 'advanced'] },
           durationPerSet: { type: 'string', description: 'Typical time per set, e.g. "45 sec"' },
-          caloriesBurnEstimate: { type: 'integer', description: 'Approximate kcal for a typical session of this exercise' },
+          met: { type: 'number', description: 'Intensity in METs from the Compendium of Physical Activities, e.g. 3.5 for marching in place, 5 for squats, 8 for burpees; calories are worked out from it' },
           position: { type: 'string', enum: [...EXERCISE_POSITIONS], description: 'floor = any part done lying, kneeling or with hands on the floor (planks, push-ups, bridges)' },
           impact: { type: 'string', enum: [...EXERCISE_IMPACTS], description: 'high = jumping, running or hopping' },
           equipment: { type: 'array', items: { type: 'string' }, description: 'Equipment needed, e.g. ["dumbbells"]; empty for bodyweight' },
         },
-        required: ['name', 'purpose', 'description', 'instructions', 'difficulty', 'durationPerSet', 'caloriesBurnEstimate', 'position', 'impact', 'equipment'],
+        required: ['name', 'purpose', 'description', 'instructions', 'difficulty', 'durationPerSet', 'met', 'position', 'impact', 'equipment'],
         additionalProperties: false,
       },
     },
@@ -242,6 +243,8 @@ export const runExerciseTool = async (state: AgentState, name: string, args: unk
     const existing = [...all.values()].find((e) => e.name && normalizeExerciseName(e.name) === key);
     if (existing) return { result: { id: existing.id, name: existing.name, alreadyExisted: true }, summary: `reused "${existing.name}"` };
 
+    // kcal for one set at 70 kg, for app builds that still show the stored number.
+    const caloriesPerSet = Math.max(1, exerciseKcal(input.met, durationSeconds(input.durationPerSet)));
     const created = await prisma.exercise.create({
       data: {
         name: input.name,
@@ -250,11 +253,12 @@ export const runExerciseTool = async (state: AgentState, name: string, args: unk
         difficulty: input.difficulty,
         duration: input.durationPerSet,
         displayDuration: input.durationPerSet,
-        caloriesBurnEstimate: input.caloriesBurnEstimate,
+        met: input.met,
+        caloriesBurnEstimate: caloriesPerSet,
         tags: { position: input.position, impact: input.impact, equipment: input.equipment },
         status: CONTENT_STATUS.draft,
         aiBatchId: state.batchId,
-        exerciseDetails: { create: { instructions: input.instructions, timeRequired: input.durationPerSet, calories: input.caloriesBurnEstimate } },
+        exerciseDetails: { create: { instructions: input.instructions, timeRequired: input.durationPerSet, calories: caloriesPerSet } },
       },
       select: { id: true, name: true, difficulty: true, purpose: true },
     });

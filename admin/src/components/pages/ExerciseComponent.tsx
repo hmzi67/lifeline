@@ -43,6 +43,7 @@ interface Exercise {
     videoUrl: string | null;
     difficulty: string | null;
     caloriesBurnEstimate: number | null;
+    met?: number | string | null;
     _count?: { userExercises?: number };
     challengeExercises?: ChallengeExercise[];
     exerciseDetails?: ExerciseDetailData[];
@@ -104,6 +105,7 @@ const DEFAULT_FORM = {
     image: '',
     difficulty: 'Intermediate',
     caloriesBurnEstimate: '',
+    met: '',
     sets: '',
     reps: '',
     rest: '',
@@ -330,6 +332,7 @@ const ExerciseComponent: React.FC = () => {
             image: exercise.image ?? '',
             difficulty: normalizeDifficulty(exercise.difficulty) || 'Intermediate',
             caloriesBurnEstimate: exercise.caloriesBurnEstimate?.toString() ?? '',
+            met: exercise.met != null ? String(Number(exercise.met)) : '',
             sets: detail?.sets?.toString() ?? '',
             reps: detail?.reps ?? '',
             rest: detail?.timeRequired ?? '',
@@ -374,9 +377,8 @@ const ExerciseComponent: React.FC = () => {
                 displayDuration: formData.displayDuration || undefined,
                 videoUrl: formData.videoUrl || undefined,
                 difficulty: formData.difficulty || undefined,
-                caloriesBurnEstimate: formData.caloriesBurnEstimate
-                    ? parseInt(formData.caloriesBurnEstimate)
-                    : undefined,
+                // Calories are worked out on the server from MET, the duration and the user's weight.
+                met: formData.met ? parseFloat(formData.met) : undefined,
             };
 
             let exerciseId: string;
@@ -395,7 +397,6 @@ const ExerciseComponent: React.FC = () => {
                     exerciseId,
                     sets: formData.sets ? parseInt(formData.sets) : undefined,
                     reps: formData.reps || undefined,
-                    calories: formData.caloriesBurnEstimate ? parseInt(formData.caloriesBurnEstimate) : undefined,
                     timeRequired: formData.rest || undefined,
                     instructions: combinedInstructions || undefined,
                 };
@@ -850,7 +851,17 @@ const ExerciseComponent: React.FC = () => {
                     <StepCard step="04" title="Duration &amp; Calories" Icon={Timer}>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <UnitInput label="Total Duration" required unit="min" value={formData.duration} onChange={v => setField('duration', v)} placeholder="15" type="number" />
-                            <UnitInput label="Calories to Burn" required unit="kcal" value={formData.caloriesBurnEstimate} onChange={v => setField('caloriesBurnEstimate', v)} placeholder="120" type="number" />
+                            <UnitInput
+                                label="Intensity"
+                                unit="MET"
+                                value={formData.met}
+                                onChange={v => setField('met', v)}
+                                placeholder="e.g. 5"
+                                type="number"
+                                hint={formData.met && Number(formData.met) > 0
+                                    ? `≈ ${Math.round(Number(formData.met) * 3.5 * 70 / 200 * 10)} kcal per 10 min at 70 kg. Calories in the app use each user's weight and time.`
+                                    : 'Walking 3.5, squats 5, push-ups 4, burpees 8, stretching 2.5. Left empty, it is set from the name.'}
+                            />
                         </div>
                     </StepCard>
 
