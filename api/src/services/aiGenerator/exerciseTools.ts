@@ -290,7 +290,8 @@ const writeExercisePlanDraft = async (state: AgentState, plan: ExercisePlanDraft
   const spec = state.spec as unknown as ExerciseSpec;
   return prisma.$transaction(
     async (tx) => {
-      const fields = { name: plan.name, description: plan.description, level: spec.level, durationWeeks: plan.weeks.length };
+      // The batch's goal and gender decide who the plan is listed for; none means everyone.
+      const fields = { name: plan.name, description: plan.description, level: spec.level, durationWeeks: plan.weeks.length, goal: spec.goal ?? null, gender: spec.gender ?? null };
       let planId = state.planId;
       if (planId) {
         await tx.exercisePlanSchedule.deleteMany({ where: { week: { planId } } });

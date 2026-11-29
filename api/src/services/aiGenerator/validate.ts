@@ -1,3 +1,4 @@
+import { allergensOf } from '../../utils/allergens.js';
 import type { ExerciseTags } from './constants.js';
 import { Macro, macroProblems, macroTargets, maxPortionGrams } from './macros.js';
 /**
@@ -19,7 +20,7 @@ export const durationMinutes = (value: string | null | undefined): number | null
 
 // ---------------------------------------------------------------- exercise plans
 
-export type ExerciseSpec = { level: string; focusArea: string; weeks: number; daysPerWeek: number; minutesPerSession: number } & ExerciseRules;
+export type ExerciseSpec = { level: string; focusArea: string; weeks: number; daysPerWeek: number; minutesPerSession: number; goal?: string; gender?: string } & ExerciseRules;
 export type ExerciseRow = { exerciseId: string; sets: number; reps?: string | null; duration: string };
 export type ExercisePlanDraft = {
   name: string;
@@ -153,6 +154,8 @@ export type DietSpec = {
   caloriesPerDay?: number;
   /** Who the plan is for: all, female or male (PLAN_GENDERS); older batches have none. */
   gender?: string;
+  /** Foods no meal may contain (Dairy, Gluten, Eggs, Fish), checked on every ingredient name. */
+  freeFrom?: string[];
   days: number;
   mealsPerDay: number;
 };
@@ -161,6 +164,35 @@ export type DietDayComputed = { dayNumber: number; meals: DietMealComputed[] };
 
 /** Daily calories to aim for when the admin didn't set one. */
 export const defaultCalories = (goal: string) => (goal === 'weight_loss' ? 1700 : goal === 'weight_gain' ? 2900 : goal === 'build_muscle' ? 2600 : 2200);
+
+/**
+ * The daily calories a plan for this goal is usually written at. Users see a plan's portions
+ * fitted to their own calories (0.5-2x), so a plan written near the middle of its goal's users
+ * fits the most people.
+ */
+export const goalCalorieRange = (goal: string): { min: number; max: number } =>
+  goal === 'weight_loss' ? { min: 1400, max: 2000 } : goal === 'weight_gain' ? { min: 2400, max: 3200 } : goal === 'build_muscle' ? { min: 2300, max: 3000 } : { min: 1800, max: 2400 };
+
+const GOAL_NAMES: Record<string, string> = {
+  weight_loss: 'weight-loss',
+  weight_gain: 'weight-gain',
+  build_muscle: 'muscle-building',
+  modify_diet: 'healthy-eating',
+  manage_stress: 'stress',
+  intermittent_fasting: 'fasting',
+};
+
+/**
+ * A plain warning when the calories an admin typed don't suit a goal (2800 kcal for weight
+ * loss), or null. The batch can still be started: the admin may mean it.
+ */
+export const calorieGoalWarning = (goal: string, caloriesMin?: number | null, caloriesMax?: number | null): string | null => {
+  if (!caloriesMin || !caloriesMax) return null;
+  const middle = Math.round((caloriesMin + caloriesMax) / 2);
+  const usual = goalCalorieRange(goal);
+  if (middle >= usual.min && middle <= usual.max) return null;
+  return `About ${middle} kcal a day is ${middle < usual.min ? 'low' : 'high'} for a ${GOAL_NAMES[goal] ?? goal} plan (usually ${usual.min}-${usual.max}).`;
+};
 
 const hasCalorieRange = (spec: DietSpec): spec is DietSpec & { caloriesMin: number; caloriesMax: number } =>
   typeof spec.caloriesMin === 'number' && typeof spec.caloriesMax === 'number';
@@ -296,6 +328,10 @@ export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes
       names.add(meal.name.toLowerCase());
       if (meal.missing.length) errors.push(`${where}: USDA has no match for ${meal.missing.map((m) => `"${m}"`).join(', ')}. Use plain ingredient names like "chicken breast, raw" or "brown rice, cooked".`);
       if (meal.ingredients.length < 2) errors.push(`${where}: list every ingredient with grams (at least 2).`);
+      if (spec.freeFrom?.length) {
+        const found = allergensOf([meal.name, ...(meal.ingredientList ?? []).map((item) => item.name), ...meal.ingredients]).filter((allergen) => spec.freeFrom!.includes(allergen));
+        if (found.length) errors.push(`${where} contains ${found.join(' and ').toLowerCase()}, and this plan must be free of ${spec.freeFrom.join(', ').toLowerCase()}. Replace that ingredient or the dish.`);
+      }
       for (const item of meal.ingredientList ?? []) {
         const max = maxPortionGrams(item.name);
         if (item.grams > max) errors.push(`${where}: ${Math.round(item.grams)} g of "${item.name}" is too much for one meal (at most ${max} g). Add another dish or a snack instead of making one food bigger.`);

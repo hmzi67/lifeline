@@ -1320,3 +1320,13 @@ model AiGenerationJob {
   @@index([batchId, position])
   @@map("ai_generation_jobs")
 }
+
+/// USDA lookups for the AI plan generator, kept between restarts (query = the cleaned ingredient name).
+model NutritionCache {
+  query     String   @id @db.VarChar(200)
+  /// Per 100 g: { description, kcal, protein, carbs, fat }. Null: USDA has no match.
+  per100g   Json?    @map("per_100g")
+  fetchedAt DateTime @default(now()) @map("fetched_at")
+
+  @@map("nutrition_cache")
+}

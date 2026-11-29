@@ -32,15 +32,39 @@ export const OPEN_JOB_STATUSES: string[] = [JOB_STATUS.queued, JOB_STATUS.runnin
 
 /** Choices the admin form offers; they match the app's onboarding options. */
 /** Keys from PLAN_GOALS (utils/planGoals.ts); a published plan keeps its goal, and the app lists it for that goal. */
-export const DIET_GOALS = ['weight_loss', 'weight_gain', 'build_muscle', 'modify_diet', 'manage_stress'] as const;
+export const DIET_GOALS = ['weight_loss', 'weight_gain', 'build_muscle', 'modify_diet', 'manage_stress', 'intermittent_fasting'] as const;
 
-/** What the two goals without a calorie direction ask of a plan (they get 2200 kcal and the default macros). */
+/**
+ * What each goal asks of a plan, beyond its calories and macros (which code sets). Every one
+ * reaches the goal the safe way: steady, on ordinary home food, with no crash-diet tricks.
+ */
 const GOAL_BRIEFS: Record<string, string> = {
+  weight_loss:
+    'steady, safe weight loss: filling home meals with protein and fibre at every meal (pulses, vegetables, lean meat, eggs, yoghurt) so the lower calories are easy to keep to. No skipped meals, no juice-only or "detox" days, no slimming teas or supplements',
+  weight_gain:
+    'gradual, healthy weight gain: more of ordinary nourishing food (whole grains, pulses, dairy, nuts, eggs, meat) spread over the day, not sugar, fried snacks or fizzy drinks',
+  build_muscle:
+    'building muscle: a protein dish at every meal and enough carbohydrate to train on, from ordinary food. No protein powders or supplements unless the admin asks for them',
+  intermittent_fasting:
+    "eating inside an 8-hour window (16:8) at maintenance calories: the day's meals are all eaten within those 8 hours, each one filling, with protein and fibre so the fasting hours are comfortable. No snacks outside the window. Say in the description that people with diabetes, and anyone pregnant or under 18, should not fast without a doctor",
   modify_diet:
     'healthier everyday eating at maintenance calories: balanced home meals with more vegetables, fruit, whole grains and pulses, and less fried food, sugar and refined flour',
   manage_stress:
     'regular, steady meals at maintenance calories that keep energy even through the day: whole grains, pulses, nuts, seeds, leafy greens, yoghurt, and oily fish where the diet type allows it, with little caffeine, sugar or fried food. Describe the plan as supporting a calm daily routine and make no medical claims',
 };
+
+/** Goals an exercise batch can be for; none means the plans are for everyone. */
+export const EXERCISE_GOALS = ['weight_loss', 'weight_gain', 'build_muscle', 'manage_stress'] as const;
+
+const EXERCISE_GOAL_BRIEFS: Record<string, string> = {
+  weight_loss: 'burning calories steadily: full-body sessions that keep moving, at a pace this level can hold, with no long rests',
+  weight_gain: 'gaining healthy weight: strength work first, little cardio',
+  build_muscle: 'building muscle: strength exercises with enough sets, each muscle group rested before it is worked again',
+  manage_stress: 'easing stress: gentle, unhurried movement (stretching, mobility, slow controlled exercises), nothing all-out',
+};
+
+/** An exercise batch's goal as the model reads it. */
+export const exerciseGoalText = (goal: string | undefined) => (goal && EXERCISE_GOAL_BRIEFS[goal] ? `${goal} (${EXERCISE_GOAL_BRIEFS[goal]})` : 'general fitness, for anyone');
 
 /** Who a diet plan is for; the values are the admin Diet editor's Target Gender ones. */
 export const PLAN_GENDERS = ['all', 'female', 'male'] as const;

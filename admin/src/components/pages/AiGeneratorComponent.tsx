@@ -32,6 +32,7 @@ import {
     type PlanKind,
 } from '@/services/aiGeneratorService';
 import AiPlanPreview from './AiPlanPreview';
+import { calorieWarnings, usualCaloriesHint } from '@/lib/planCalories';
 
 // ─── Labels ───────────────────────────────────────────────────────────────────
 
@@ -41,7 +42,11 @@ const GOAL_LABELS: Record<string, string> = {
     build_muscle: 'Build muscle',
     modify_diet: 'Modify diet',
     manage_stress: 'Manage stress',
+    intermittent_fasting: 'Intermittent fasting',
 };
+
+/** An exercise batch without a goal is for every user. */
+const EVERYONE = '';
 
 /** Who diet plans are for: the Diet editor's Target Gender values. */
 const GENDER_LABELS: Record<string, string> = { all: 'All', female: 'Female', male: 'Male' };
@@ -246,7 +251,10 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
     const [noFloorExercises, setNoFloorExercises] = useState(false);
     const [lowImpactOnly, setLowImpactOnly] = useState(false);
     const [bodyweightOnly, setBodyweightOnly] = useState(false);
+    const [exerciseGoal, setExerciseGoal] = useState(EVERYONE);
+    const [exerciseGender, setExerciseGender] = useState('all');
     // Diet
+    const [freeFrom, setFreeFrom] = useState<string[]>([]);
     const [goals, setGoals] = useState<string[]>(['weight_loss']);
     const [dietTypes, setDietTypes] = useState<string[]>(['Traditional']);
     const [gender, setGender] = useState('all');
@@ -262,6 +270,9 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
     const choices = status?.choices;
     const combos = kind === 'exercise' ? levels.length * focusAreas.length : goals.length * dietTypes.length;
     const count = Number(planCount) || 0;
+    const goalLabel = (goal: string) => GOAL_LABELS[goal] ?? goal;
+    // Calories that don't suit a picked goal get a warning; the batch can still be started.
+    const calorieNotes = calorieWarnings(goals, caloriesMin, caloriesMax, status?.goalCalories, goalLabel);
 
     const submit = async (event: React.FormEvent) => {
         event.preventDefault();
@@ -271,10 +282,14 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
             const [min, max] = [optional(caloriesMin), optional(caloriesMax)];
             if (!min !== !max) return setError('Enter both min and max calories, or leave both empty.');
             if (min && max && Number(min) > Number(max)) return setError('Min calories must not be more than max calories.');
+        } else if (levels.includes('beginner') && Number(daysPerWeek) > 4) {
+            return setError('Beginner plans can have at most 4 workout days a week. Lower the days, or leave Beginner out.');
         }
         const settings =
             kind === 'exercise'
                 ? {
+                      ...(exerciseGoal ? { goal: exerciseGoal } : {}),
+                      gender: exerciseGender,
                       levels,
                       focusAreas,
                       weeks: Number(weeks),
@@ -290,6 +305,7 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                       goals,
                       dietTypes,
                       gender,
+                      ...(freeFrom.length ? { freeFrom } : {}),
                       caloriesMin: optional(caloriesMin) ? Number(caloriesMin) : undefined,
                       caloriesMax: optional(caloriesMax) ? Number(caloriesMax) : undefined,
                       days: Number(days),
@@ -342,6 +358,14 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
 
             {kind === 'exercise' ? (
                 <div className="space-y-5">
+                    {choices.exerciseGoals && (
+                        <Field label="Goal" group hint="Plans are shown to users with this goal. “Everyone” shows them to all users.">
+                            <OneOf options={[EVERYONE, ...choices.exerciseGoals]} value={exerciseGoal} onChange={setExerciseGoal} label={(v) => (v ? goalLabel(v) : 'Everyone')} />
+                        </Field>
+                    )}
+                    <Field label="Gender" group hint="Who the plans are for.">
+                        <OneOf options={choices.genders ?? Object.keys(GENDER_LABELS)} value={exerciseGender} onChange={setExerciseGender} label={(v) => GENDER_LABELS[v] ?? capital(v)} />
+                    </Field>
                     <Field label="Levels" group>
                         <Chips options={choices.levels} value={levels} onChange={setLevels} label={(v) => v[0].toUpperCase() + v.slice(1)} />
                     </Field>
@@ -352,7 +376,7 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                         <Field label="Weeks">
                             <NumberInput value={weeks} onChange={setWeeks} min={1} max={12} />
                         </Field>
-                        <Field label="Days per week">
+                        <Field label="Days per week" hint="At most 4 for beginner plans">
                             <NumberInput value={daysPerWeek} onChange={setDaysPerWeek} min={2} max={6} />
                         </Field>
                         <Field label="Minutes per session">
@@ -392,13 +416,31 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                     <Field label="Diet types" group>
                         <Chips options={choices.dietTypes} value={dietTypes} onChange={setDietTypes} />
                     </Field>
+                    {choices.freeFrom && (
+                        <Field label="Free from" group hint="No meal will contain the ticked foods; every ingredient is checked. For app users who don't eat them. Leave empty for ordinary plans.">
+                            <Chips options={choices.freeFrom} value={freeFrom} onChange={setFreeFrom} />
+                        </Field>
+                    )}
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                         <Field label="Min calories per day" hint="Leave both empty to base it on the goal">
-                            <NumberInput value={caloriesMin} onChange={setCaloriesMin} min={1000} max={4500} placeholder="e.g. 1600" />
+                            <NumberInput value={caloriesMin} onChange={setCaloriesMin} min={1200} max={4500} placeholder="e.g. 1600" />
                         </Field>
                         <Field label="Max calories per day" hint="Every day stays between min and max">
-                            <NumberInput value={caloriesMax} onChange={setCaloriesMax} min={1000} max={4500} placeholder="e.g. 1900" />
+                            <NumberInput value={caloriesMax} onChange={setCaloriesMax} min={1200} max={4500} placeholder="e.g. 1900" />
                         </Field>
+                        {(calorieNotes.length > 0 || usualCaloriesHint(goals, status?.goalCalories, goalLabel)) && (
+                            <div className="col-span-2 md:col-span-4 -mt-2 text-xs">
+                                {calorieNotes.length > 0 ? (
+                                    calorieNotes.map((note) => (
+                                        <p key={note} className="text-amber-700" role="alert">
+                                            {note}
+                                        </p>
+                                    ))
+                                ) : (
+                                    <p className="text-gray-500">{usualCaloriesHint(goals, status?.goalCalories, goalLabel)} App users see each plan with portions fitted to their own calories.</p>
+                                )}
+                            </div>
+                        )}
                         <Field label="Days in the menu">
                             <NumberInput value={days} onChange={setDays} min={1} max={14} />
                         </Field>

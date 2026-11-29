@@ -17,7 +17,9 @@ import {
   reviseJob,
   RetryJobError,
 } from '../services/aiGenerator/batchService.js';
-import { BATCH_STATUS, DIET_GOALS, DIET_TYPES, EXERCISE_LEVELS, FOCUS_AREAS, LIMITS, PLAN_GENDERS } from '../services/aiGenerator/constants.js';
+import { BATCH_STATUS, DIET_GOALS, DIET_TYPES, EXERCISE_GOALS, EXERCISE_LEVELS, FOCUS_AREAS, LIMITS, PLAN_GENDERS } from '../services/aiGenerator/constants.js';
+import { goalCalorieRange } from '../services/aiGenerator/validate.js';
+import { ALLERGENS } from '../utils/allergens.js';
 import type { ReviewData } from '../services/aiGenerator/constants.js';
 import { aiSettings, isOpenAiConfigured } from '../services/aiGenerator/openai.js';
 import { regenerateMeal } from '../services/aiGenerator/regenerateMeal.js';
@@ -44,7 +46,18 @@ router.get('/status', (_req: Request, res: Response) => {
       pixabay: Boolean(process.env.PIXABAY_API_KEY),
       models: { agent: settings.agentModel, critic: settings.criticModel, image: settings.imageModel },
       imageCostUsd: settings.imageCostUsd,
-      choices: { dietGoals: DIET_GOALS, dietTypes: DIET_TYPES, genders: PLAN_GENDERS, levels: EXERCISE_LEVELS, focusAreas: FOCUS_AREAS },
+      choices: {
+        dietGoals: DIET_GOALS,
+        dietTypes: DIET_TYPES,
+        genders: PLAN_GENDERS,
+        levels: EXERCISE_LEVELS,
+        focusAreas: FOCUS_AREAS,
+        exerciseGoals: EXERCISE_GOALS,
+        // Foods a diet batch can be made free of (what app users can exclude).
+        freeFrom: ALLERGENS,
+      },
+      // The daily calories a plan for each goal is usually written at; the form warns outside it.
+      goalCalories: Object.fromEntries(DIET_GOALS.map((goal) => [goal, goalCalorieRange(goal)])),
       limits: { maxPlansPerBatch: LIMITS.maxPlansPerBatch, maxCostCapUsd: LIMITS.maxCostCapUsd },
     },
   });

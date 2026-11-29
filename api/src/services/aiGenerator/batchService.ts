@@ -1,3 +1,4 @@
+import { ALLERGENS } from '../../utils/allergens.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
@@ -6,6 +7,7 @@ import { dietPlanProblemLines } from '../../utils/dietPlanProblems.js';
 import {
   BATCH_STATUS,
   DIET_GOALS,
+  EXERCISE_GOALS,
   DIET_TYPES,
   EXERCISE_LEVELS,
   FOCUS_AREAS,
@@ -19,7 +21,7 @@ import type { ReviewData } from './constants.js';
 
 const brief = z.string().trim().max(2000).optional();
 
-const dailyCalories = z.number().int().min(1000, 'Calories must be at least 1000').max(4500, 'Calories must be at most 4500');
+const dailyCalories = z.number().int().min(1200, 'Calories must be at least 1200').max(4500, 'Calories must be at most 4500');
 
 const dietSettings = z
   .object({
@@ -32,6 +34,8 @@ const dietSettings = z
     caloriesPerDay: dailyCalories.optional(),
     /** Who the plans are for; each plan saves it as its target gender. */
     gender: z.enum(PLAN_GENDERS).default('all'),
+    /** Foods no meal of these plans may contain, for users who don't eat them. */
+    freeFrom: z.array(z.enum(ALLERGENS)).max(ALLERGENS.length).optional(),
     /** Length of the menu; it repeats in the app. */
     days: z.number().int().min(1).max(14).default(7),
     mealsPerDay: z.number().int().min(3).max(6).default(4),
@@ -48,6 +52,9 @@ const dietSettings = z
   });
 
 const exerciseSettings = z.object({
+  /** Who the plans are for: users with this goal (none: everyone) and this gender. */
+  goal: z.enum(EXERCISE_GOALS).optional(),
+  gender: z.enum(PLAN_GENDERS).default('all'),
   levels: z.array(z.enum(EXERCISE_LEVELS)).min(1, 'Pick at least one level'),
   focusAreas: z.array(z.enum(FOCUS_AREAS)).min(1, 'Pick at least one focus area'),
   weeks: z.number().int().min(1).max(12).default(4),
@@ -59,6 +66,10 @@ const exerciseSettings = z.object({
   lowImpactOnly: z.boolean().optional(),
   bodyweightOnly: z.boolean().optional(),
   brief,
+}).refine((s) => !s.levels.includes('beginner') || s.daysPerWeek <= 4, {
+  // A beginner's body needs the days in between.
+  message: 'Beginner plans can have at most 4 workout days a week',
+  path: ['daysPerWeek'],
 });
 
 const common = {

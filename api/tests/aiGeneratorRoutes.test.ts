@@ -44,7 +44,10 @@ describe('status', () => {
     delete process.env.PIXABAY_API_KEY;
     const body = await (await fetch(`${base}/status`)).json();
     expect(body.data.pixabay).toBe(false);
-    expect(body.data.choices.dietGoals).toEqual(['weight_loss', 'weight_gain', 'build_muscle', 'modify_diet', 'manage_stress']);
+    expect(body.data.choices.dietGoals).toEqual(['weight_loss', 'weight_gain', 'build_muscle', 'modify_diet', 'manage_stress', 'intermittent_fasting']);
+    expect(body.data.choices.freeFrom).toEqual(['Dairy', 'Gluten', 'Eggs', 'Fish']);
+    expect(body.data.choices.exerciseGoals).toContain('weight_loss');
+    expect(body.data.goalCalories.weight_loss).toEqual({ min: 1400, max: 2000 });
     expect(JSON.stringify(body)).not.toMatch(/sk-/);
     if (previous !== undefined) process.env.PIXABAY_API_KEY = previous;
   });

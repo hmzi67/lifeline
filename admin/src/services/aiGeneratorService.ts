@@ -13,8 +13,10 @@ export interface GeneratorStatus {
     pixabay: boolean;
     models: { agent: string; critic: string; image: string };
     imageCostUsd: number;
-    /** `genders` is missing from servers older than the gender choice. */
-    choices: { dietGoals: string[]; dietTypes: string[]; genders?: string[]; levels: string[]; focusAreas: string[] };
+    /** `genders`, `exerciseGoals` and `freeFrom` are missing from servers older than those choices. */
+    choices: { dietGoals: string[]; dietTypes: string[]; genders?: string[]; levels: string[]; focusAreas: string[]; exerciseGoals?: string[]; freeFrom?: string[] };
+    /** The daily calories a plan for each goal is usually written at. */
+    goalCalories?: Record<string, { min: number; max: number }>;
     limits: { maxPlansPerBatch: number; maxCostCapUsd: number };
 }
 

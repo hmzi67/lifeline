@@ -10,7 +10,11 @@ it('offers only goals a diet plan can be saved and listed with', () => {
 });
 
 it('tells the model what the goals without a calorie direction ask for', () => {
-  expect(goalText('weight_loss')).toBe('weight_loss');
+  // Every goal says how to reach it safely.
+  expect(goalText('weight_loss')).toContain('steady, safe weight loss');
+  expect(goalText('weight_loss')).toContain('No skipped meals');
+  expect(goalText('intermittent_fasting')).toContain('8-hour window');
+  expect(goalText('intermittent_fasting')).toContain('should not fast without a doctor');
   expect(goalText('modify_diet')).toMatch(/^modify_diet \(healthier everyday eating at maintenance calories/);
   expect(goalText('manage_stress')).toMatch(/^manage_stress \(regular, steady meals .*make no medical claims\)$/);
 });

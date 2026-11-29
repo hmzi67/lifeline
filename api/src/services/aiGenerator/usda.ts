@@ -16,6 +16,19 @@ export type NutritionTotals = { kcal: number; protein: number; carbs: number; fa
 
 const cache = new Map<string, Per100g | null>();
 
+/**
+ * Where lookups are kept between restarts (the database, set at server start). Without one, only
+ * this process's memory is used. A store that fails is ignored: the lookup just goes to USDA.
+ */
+export type NutritionStore = {
+  get: (key: string) => Promise<{ food: Per100g | null } | null>;
+  set: (key: string, food: Per100g | null) => Promise<void>;
+};
+let store: NutritionStore | null = null;
+export const useNutritionStore = (next: NutritionStore | null) => {
+  store = next;
+};
+
 /** Test hook. */
 export const clearNutritionCache = () => cache.clear();
 
@@ -220,6 +233,11 @@ export const lookupFood = async (name: string, signal?: AbortSignal): Promise<Pe
   const own = localFood(key);
   if (own) return own;
   if (cache.has(key)) return cache.get(key) ?? null;
+  const kept = await store?.get(key).catch(() => null);
+  if (kept) {
+    cache.set(key, kept.food);
+    return kept.food;
+  }
 
   const apiKey = process.env.USDA_API_KEY;
   if (!apiKey) throw new JobError('USDA_API_KEY is not set on the server.');
@@ -233,6 +251,7 @@ export const lookupFood = async (name: string, signal?: AbortSignal): Promise<Pe
   const payload = await response.json();
   const hit = pickBestMatch(terms, (payload?.foods ?? []).map(per100gFromFood).filter((food: Per100g | null): food is Per100g => !!food));
   cache.set(key, hit);
+  await store?.set(key, hit).catch(() => undefined);
   return hit;
 };
 

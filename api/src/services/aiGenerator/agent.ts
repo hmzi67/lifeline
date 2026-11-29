@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
 import { dropJobDraft, dropUnusedDraftExercises } from './batchService.js';
-import { genderText, goalText, JOB_STATUS, LIMITS, MediaSource, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
+import { exerciseGoalText, genderText, goalText, JOB_STATUS, LIMITS, MediaSource, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
 import { describeDietPlan, dietToolDefinitions, loadMealTypes, runDietTool, saveRejectedDietPlan } from './dietTools.js';
 import { cuisineName, dietRulebook } from './dietRules.js';
 import {
@@ -129,11 +129,19 @@ const existingPlansText = async (state: AgentState, kind: 'exercise' | 'diet') =
     : '';
 };
 
+/** The foods a batch's plans must not contain, as the model reads it (nothing when there are none). */
+export const freeFromText = (freeFrom: string[] | undefined) =>
+  freeFrom?.length
+    ? `Free from: ${freeFrom.join(', ')}. No dish may contain these in any form (dairy covers milk, yoghurt, paneer, butter, ghee and cream; gluten covers wheat roti, naan, bread, pasta, semolina and oats). Our code checks every ingredient name and rejects the plan otherwise, so use dishes that are naturally free of them.\n`
+    : '';
+
 const specText = async (state: AgentState, kind: string) => {
   const spec = state.spec as Record<string, any>;
   if (kind === 'exercise') {
     const rules = describeRules(spec as ExerciseRules);
     return `Create plan ${spec.position} of ${spec.of} in this batch (variant ${spec.variant} of this combination, so make it distinct).
+Goal: ${exerciseGoalText(spec.goal)}
+For: ${genderText(spec.gender)}
 Level: ${spec.level}
 Focus area: ${spec.focusArea}
 Weeks: ${spec.weeks}; workout days per week: ${spec.daysPerWeek}; target session length: ${spec.minutesPerSession} min
@@ -148,7 +156,7 @@ ${await exerciseCatalogText(state)}`;
 Goal: ${goalText(spec.goal)}
 For: ${genderText(spec.gender)}
 Diet type: ${spec.dietType}
-Calories: ${caloriesText(spec as DietSpec)}
+${freeFromText(spec.freeFrom)}Calories: ${caloriesText(spec as DietSpec)}
 Daily targets: ${targetsText(macroTargets(spec.goal, spec.dietType))}. Our code fine-tunes portions toward these on every save, but your dishes must make them reachable (e.g. a protein dish at most meals for a high-protein plan).
 Days: ${spec.days}; meals per day: ${spec.mealsPerDay} using these meal types: ${mealTypes.join(', ')}
 ${dietRulebook(spec.dietType, spec.cuisine)}
