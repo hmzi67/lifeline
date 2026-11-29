@@ -6,8 +6,9 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { DEFAULT_WATER_GOAL_UNIT, getDefaultWaterGoalAmount } from '../utils/waterGoal.js';
 import { config } from '../config/index.js';
 import { JOIN_STATUS } from '../services/challengeJoin.js';
-import { dayKeyOf, menuDayFor, openPlanDay, planLengthDays } from '../utils/planDays.js';
+import { dayKeyOf, filledDays, menuDayFor, openPlanDay, planLengthDays } from '../utils/planDays.js';
 import { dailyCalorieTarget } from '../utils/calorieTarget.js';
+import { portionFactor, scalePortionSize, userCalorieTarget } from '../utils/portionScale.js';
 import { inMealTimeOrder } from '../utils/mealOrder.js';
 import { rowKcal } from '../utils/exerciseCalories.js';
 import { planDayOn } from '../utils/exercisePlanDays.js';
@@ -70,10 +71,11 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
 
     // The app sends the user's local day; meal and food logs are stored against it.
     const dayKey = /^\d{4}-\d{2}-\d{2}$/;
-    const dayStr = typeof date === 'string' && date ? date : new Date().toISOString().split('T')[0];
+    const isDay = (value: unknown): value is string => typeof value === 'string' && dayKey.test(value) && !Number.isNaN(Date.parse(value));
+    const dayStr = isDay(date) ? date : new Date().toISOString().split('T')[0];
     const day = new Date(dayStr);
     // A range (Weekly/Monthly on Progress) totals what was eaten across those local days.
-    const isRange = typeof startDate === 'string' && dayKey.test(startDate) && typeof endDate === 'string' && dayKey.test(endDate);
+    const isRange = isDay(startDate) && isDay(endDate) && startDate <= endDate;
     const firstDay = isRange ? new Date(startDate as string) : day;
     const lastDay = isRange ? new Date(endDate as string) : day;
 
@@ -91,7 +93,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
       prisma.dietMealLog.findMany({
         where: { userId, date: days },
         // The meal's macros, entered in the admin, so plan meals count in the protein/carbs/fat split.
-        select: { calories: true, mealId: true, date: true, meal: { select: { protein: true, carbs: true, fats: true } } },
+        select: { calories: true, mealId: true, date: true, meal: { select: { calories: true, protein: true, carbs: true, fats: true } } },
       }),
       prisma.foodLog.findMany({
         where: { userId, date: days },
@@ -115,13 +117,22 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
       + sum(foodLogs.filter((log) => log.date.toISOString().slice(0, 10) === key).map((log) => log.calories))
       + sum(cheatMeals.filter((meal) => meal.loggedAt && localKey(meal.loggedAt) === key).map((meal) => meal.calories));
     const loggedMealIds = mealLogs.map((log) => log.mealId);
-    const planMealMacros = mealLogs.map((log) => ({ protein: log.meal?.protein ?? null, carbs: log.meal?.carbs ?? null, fat: log.meal?.fats ?? null }));
+    // A plan meal's macros at the portion the user logged it at (portions are fitted to their
+    // calories, so a 398 kcal log of a 530 kcal meal is three quarters of its protein/carbs/fat).
+    const planMealMacros = mealLogs.map((log) => {
+      const portion = log.meal?.calories && log.calories !== null ? log.calories / log.meal.calories : 1;
+      const at = (grams: number | null | undefined) => (grams === null || grams === undefined ? null : grams * portion);
+      return { calories: log.calories, protein: at(log.meal?.protein), carbs: at(log.meal?.carbs), fat: at(log.meal?.fats) };
+    });
     const withMacros = [...foodLogs, ...cheatMeals, ...planMealMacros];
     const macros = {
       protein: round1(sum(withMacros.map((log) => log.protein))),
       carbs: round1(sum(withMacros.map((log) => log.carbs))),
       fat: round1(sum(withMacros.map((log) => log.fat))),
     };
+    // Calories eaten with no protein/carbs/fat on record (older plans' meals, some manual
+    // entries): the ring shows them apart instead of leaving the day out of the split.
+    const unsplitCalories = sum(withMacros.filter((log) => !log.protein && !log.carbs && !log.fat).map((log) => log.calories));
 
     // What this person needs a day, from their answers.
     const personalCalories = dailyCalorieTarget(
@@ -160,6 +171,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
           foodLogCalories,
           cheatMealCalories,
           macros,
+          unsplitCalories,
           planCalorieTarget: 0,
           personalCalories,
           calorieLimit: personalCalories ?? 0,
@@ -173,16 +185,19 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
 
     // Calculate current day in the diet plan
     const planStartDate = new Date(activeDietPlan.startedAt);
-    const today = date ? new Date(date as string) : new Date();
+    const today = isDay(date) ? new Date(date) : new Date();
     const diffTime = Math.abs(today.getTime() - planStartDate.getTime());
     const currentDay = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
 
     // Get the diet plan day for the current day (used for planned meal display); the menu repeats.
     const { dietPlanDays, duration } = activeDietPlan.diet;
     const planDay = activeDietPlan.currentDay
-      ? openPlanDay(activeDietPlan, dayStr, planLengthDays(duration, dietPlanDays.length))
+      ? openPlanDay(activeDietPlan, dayStr, planLengthDays(duration, filledDays(dietPlanDays).length))
       : currentDay;
     const currentDayPlan = menuDayFor(dietPlanDays, planDay, duration);
+    // The menu with portions fitted to this user's daily calories.
+    const factor = portionFactor(personalCalories, activeDietPlan.diet.calories);
+    const kcal = (calories: number | null) => Math.round((calories || 0) * factor);
 
     // Planned meals for today (shown in "Today's Plan" section)
     const mealBreakdown: Array<{
@@ -198,8 +213,8 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
         mealBreakdown.push({
           mealType: meal.mealType.name,
           mealName: meal.name,
-          calories: meal.calories || 0,
-          portionSize: meal.portionSize,
+          calories: kcal(meal.calories),
+          portionSize: scalePortionSize(meal.portionSize, factor) ?? null,
           image: meal.image,
         });
       }
@@ -223,8 +238,8 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
         const dayMeals: typeof mealBreakdown = (dayPlan?.dietPlanMeals ?? []).map((meal) => ({
           mealType: meal.mealType.name,
           mealName: meal.name,
-          calories: meal.calories || 0,
-          portionSize: meal.portionSize,
+          calories: kcal(meal.calories),
+          portionSize: scalePortionSize(meal.portionSize, factor) ?? null,
           image: meal.image,
         }));
 
@@ -239,7 +254,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
     }
 
     // Get the overall plan calorie target
-    const planCalorieTarget = activeDietPlan.diet.calories || 0;
+    const planCalorieTarget = kcal(activeDietPlan.diet.calories);
 
     res.status(200).json({
       success: true,
@@ -249,10 +264,13 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
         foodLogCalories,
         cheatMealCalories,
         macros,
+        unsplitCalories,
         planCalorieTarget,
         personalCalories,
-        // The day's limit shown in the app: the plan's calories, or the personal target without a plan.
-        calorieLimit: planCalorieTarget || personalCalories || 0,
+        // The day's limit shown in the app: what this user needs (the plan's portions are fitted
+        // to it), or the plan's calories when their answers don't give a target.
+        calorieLimit: personalCalories || planCalorieTarget || 0,
+        portionFactor: factor,
         currentDay: planDay,
         mealBreakdown,
         loggedMealIds,
@@ -822,7 +840,8 @@ export const getProgressSummary = async (req: Request, res: Response) => {
     // Consumed = meals the user checked off plus food logged outside the plan (scans, manual)
     // Target = the diet plan's daily calorie goal
     const todayCalories = [...todayMealLogs, ...todayFoodLogs].reduce((sum: number, log) => sum + (log.calories || 0), 0);
-    const calorieTarget = activeDietPlan?.diet.calories || 0;
+    // What this user needs a day (plan portions are fitted to it); the plan's calories without one.
+    const calorieTarget = (await userCalorieTarget(userId)) || activeDietPlan?.diet.calories || 0;
 
     // --- Exercise active days (last 7 days) ---
     const activeDays = new Set(

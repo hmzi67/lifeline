@@ -1,5 +1,12 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
+import { portionFactor, scaleMeal, scalePlan, viewerCalorieTarget } from '../utils/portionScale.js';
+
+/** A meal (with its day and plan) as the signed-in app user eats it. */
+const forViewer = <M extends { calories: number | null; day: { diet: { calories: number | null } } }>(meal: M, target: number | null): M => {
+  const factor = portionFactor(target, meal.day.diet.calories);
+  return { ...scaleMeal(meal, factor), day: { ...meal.day, diet: scalePlan(meal.day.diet, factor) } };
+};
 
 // Get all meals for a specific day
 export const getDietPlanMeals = async (req: Request, res: Response): Promise<void> => {
@@ -18,9 +25,10 @@ export const getDietPlanMeals = async (req: Request, res: Response): Promise<voi
       }
     });
 
+    const target = await viewerCalorieTarget(req);
     res.status(200).json({
       success: true,
-      data: meals,
+      data: meals.map((meal) => forViewer(meal, target)),
       message: 'Diet plan meals retrieved successfully'
     });
   } catch (error) {
@@ -60,7 +68,7 @@ export const getDietPlanMealById = async (req: Request, res: Response): Promise<
 
     res.status(200).json({
       success: true,
-      data: meal,
+      data: forViewer(meal, await viewerCalorieTarget(req)),
       message: 'Diet plan meal retrieved successfully'
     });
   } catch (error) {

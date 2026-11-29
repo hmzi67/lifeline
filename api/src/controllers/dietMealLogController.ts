@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { dayAfter, menuDayFor } from '../utils/planDays.js';
+import { portionFactor, userCalorieTarget } from '../utils/portionScale.js';
 
 const prismaClient = prisma as any;
 
@@ -130,7 +131,7 @@ export const logMeal = async (req: Request, res: Response): Promise<void> => {
 
     // On the date a day was finished, the next day's meals wait until it opens.
     if (activePlan.dayOpensOn && dayAfter(dateOnlyString(logDate)).getTime() === activePlan.dayOpensOn.getTime()) {
-      const days = await prisma.dietPlanDay.findMany({ where: { dietId: activePlan.dietId }, select: { id: true, dayNumber: true } });
+      const days = await prisma.dietPlanDay.findMany({ where: { dietId: activePlan.dietId, dietPlanMeals: { some: {} } }, select: { id: true, dayNumber: true } });
       const finishedDay = menuDayFor(days, activePlan.currentDay - 1);
       if (finishedDay && finishedDay.id !== meal.day.id) {
         res.status(409).json({ success: false, code: 'PLAN_DAY_LOCKED', message: "Today's meals are done. The next day opens tomorrow." });
@@ -138,13 +139,19 @@ export const logMeal = async (req: Request, res: Response): Promise<void> => {
       }
     }
 
+    // The meal as this user eats it: the plan's portions fitted to their daily calories, the same
+    // number the app showed. Only meals without calories take the app's number.
+    const plan = await prisma.dietPlan.findUnique({ where: { id: activePlan.dietId }, select: { calories: true } });
+    const factor = portionFactor(await userCalorieTarget(userId), plan?.calories);
+    const mealCalories = meal.calories !== null ? Math.round(meal.calories * factor) : Number.isFinite(Number(calories)) ? Number(calories) : null;
+
     const payload = {
       userId,
       activePlanId: activePlan.id,
       mealId: meal.id,
       mealName: typeof mealName === 'string' && mealName.trim() ? mealName.trim() : meal.name,
       mealType: typeof mealType === 'string' && mealType.trim() ? mealType.trim() : meal.mealType.name,
-      calories: Number.isFinite(Number(calories)) ? Number(calories) : meal.calories,
+      calories: mealCalories,
       date: logDate,
     };
 

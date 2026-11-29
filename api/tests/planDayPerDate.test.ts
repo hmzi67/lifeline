@@ -5,12 +5,15 @@ const mockPrisma = {
   dietPlanMeal: { findUnique: jest.fn() },
   dietPlanDay: { findMany: jest.fn() },
   dietMealLog: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+  // No onboarding answers: portions stay as written.
+  dietPlan: { findUnique: jest.fn(async () => ({ calories: 1800 })) },
+  questionnaire: { findFirst: jest.fn(async (): Promise<object | null> => null) },
 };
 jest.mock('../src/config/database.js', () => ({ prisma: mockPrisma }));
 
 const { updateCurrentDay } = require('../src/controllers/userActiveDietPlanController') as typeof import('../src/controllers/userActiveDietPlanController');
 const { logMeal } = require('../src/controllers/dietMealLogController') as typeof import('../src/controllers/dietMealLogController');
-const { localDayKey, openPlanDay } = require('../src/utils/planDays') as typeof import('../src/utils/planDays');
+const { localDayKey, menuDayFor, openPlanDay } = require('../src/utils/planDays') as typeof import('../src/utils/planDays');
 const { canCompleteChallenge, challengeLastDay } = require('../src/services/challengeTimeline') as typeof import('../src/services/challengeTimeline');
 
 const response = () => {
@@ -57,6 +60,17 @@ describe('diet plan: one day per date', () => {
     expect(saved()).toEqual({ currentDay: 4, dayOpensOn: null });
   });
 
+  it('leaves days without meals out of the menu', () => {
+    const days = [{ dayNumber: 1, dietPlanMeals: [1] }, { dayNumber: 2, dietPlanMeals: [] }, { dayNumber: 3, dietPlanMeals: [1] }];
+    expect([1, 2, 3].map((n) => menuDayFor(days, n)?.dayNumber)).toEqual([1, 3, 1]);
+    expect(menuDayFor([{ dayNumber: 1, dietPlanMeals: [] }], 1)).toBeUndefined();
+  });
+
+  it.each([[0], [-1], ['abc'], [null], [undefined], [1e9], [5.9]])('refuses or rounds an odd day number: %p', async (value) => {
+    const status = await advance({}, { currentDay: value, date: '2026-11-30' });
+    expect(status).toBe(value === 5.9 ? 200 : value === 1e9 ? 409 : 400);
+  });
+
   it('ignores a phone clock set ahead', () => {
     expect(localDayKey('2026-11-30')).toBe('2026-11-30');
     expect(localDayKey('2026-12-05')).toBe('2026-11-30');
@@ -83,6 +97,22 @@ describe('diet plan: one day per date', () => {
     // Plan day 4 of a two-day menu is menu day 2.
     expect(await log('day5')).toBe(201);
     expect(await log('day4')).toBe(409);
+  });
+
+  it("logs a plan meal at the user's portion, whatever the app sends", async () => {
+    // A 30-year-old woman, 165 cm, 67.2 kg, office job, losing weight: 1310 kcal on an 1750 kcal plan.
+    mockPrisma.questionnaire.findFirst.mockResolvedValueOnce({
+      goal: 'Lose weight', gender: 'female', dateOfBirth: new Date('1996-10-30'), height: 165, heightUnit: '165cm', weight: 67.2, weightUnit: '67kg', typicalDayType: 'At Office',
+    });
+    mockPrisma.dietPlan.findUnique.mockResolvedValueOnce({ calories: 1750 });
+    mockPrisma.userActiveDietPlan.findFirst.mockResolvedValue({ id: 'p', dietId: 'd', currentDay: 1, dayOpensOn: null });
+    mockPrisma.dietPlanMeal.findUnique.mockResolvedValue({ id: 'm', name: 'Dal', calories: 600, day: { id: 'day1', dietId: 'd' }, mealType: { name: 'Lunch' } });
+    mockPrisma.dietMealLog.findFirst.mockResolvedValue(null);
+    mockPrisma.dietMealLog.create.mockImplementation(async ({ data }: any) => data);
+    const res = response();
+    await logMeal({ user: { id: 'u' }, body: { activePlanId: 'p', mealId: 'm', date: '2026-11-30', calories: 600 } } as any, res);
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(mockPrisma.dietMealLog.create.mock.calls[0][0].data.calories).toBe(450);
   });
 });
 

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
 import { isPublished } from '../utils/contentStatus.js';
+import { portionFactor, scalePlan, userCalorieTarget } from '../utils/portionScale.js';
 
 interface AssignDietPlanBody {
   userId: string;
@@ -77,9 +78,13 @@ export const getUserDietPlansByUserId = async (req: Request<{ userId: string }>,
       }
     });
 
+    // Calories as this user would eat each plan (portions fitted to their daily need).
+    const target = await userCalorieTarget(userId);
     res.status(200).json({
       success: true,
-      data: userDietPlans,
+      data: target
+        ? userDietPlans.map((row) => (row.diet ? { ...row, diet: scalePlan(row.diet, portionFactor(target, row.diet.calories)) } : row))
+        : userDietPlans,
       message: 'User diet plans retrieved successfully'
     });
   } catch (error) {

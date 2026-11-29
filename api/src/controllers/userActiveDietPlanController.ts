@@ -4,6 +4,7 @@ import { Request, Response } from 'express';
 import { isPublished } from '../utils/contentStatus.js';
 import { dayAfter, dayKeyOf, localDayKey } from '../utils/planDays.js';
 import { withMealsInTimeOrder } from '../utils/mealOrder.js';
+import { portionFactor, scalePlanWithDays, userCalorieTarget } from '../utils/portionScale.js';
 
 /** The user's current plan: the one not ended. A unique index keeps it to one per user. */
 const openPlanWhere = (userId: string) => ({ userId, endedAt: null });
@@ -56,11 +57,14 @@ export const getUserActiveDietPlan = async (req: Request, res: Response): Promis
       return;
     }
 
+    // The plan as this user eats it: portions fitted to their daily calories.
+    const diet = activePlan.diet ? scalePlanWithDays(activePlan.diet, portionFactor(await userCalorieTarget(userId), activePlan.diet.calories)) : null;
+
     res.status(200).json({
       success: true,
       // Each day's meals in the order they are eaten (breakfast first), as the app lists them.
-      data: activePlan.diet
-        ? { ...activePlan, diet: { ...activePlan.diet, dietPlanDays: withMealsInTimeOrder(activePlan.diet.dietPlanDays ?? []) } }
+      data: diet
+        ? { ...activePlan, diet: { ...diet, dietPlanDays: withMealsInTimeOrder(diet.dietPlanDays ?? []) } }
         : activePlan,
       message: 'Active diet plan retrieved successfully'
     });

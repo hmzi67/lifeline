@@ -1,0 +1,116 @@
+import { Request } from 'express';
+import { prisma } from '../config/database.js';
+import { verifyAccessToken } from './accessToken.js';
+import { getAdminRoleId } from './adminRole.js';
+import { dailyCalorieTarget } from './calorieTarget.js';
+
+/**
+ * A diet plan's menu is cooked for the plan's calories. Each user sees it with every portion
+ * multiplied by one factor, so a day adds up to what that user needs (their personal target).
+ * Factors stay within 0.5-2x, like the generator's own scaling: past that the menu itself is
+ * the wrong one, and the plan list puts closer plans first.
+ */
+export const MIN_FACTOR = 0.5;
+export const MAX_FACTOR = 2;
+
+/** The factor for a plan of `planCalories` and a user who needs `target` a day (1 = as written). */
+export const portionFactor = (target: number | null | undefined, planCalories: number | null | undefined): number => {
+  if (!target || !planCalories || target <= 0 || planCalories <= 0) return 1;
+  const factor = Math.min(MAX_FACTOR, Math.max(MIN_FACTOR, target / planCalories));
+  // Within 3% portions are rounded to the same thing anyway.
+  return Math.abs(factor - 1) < 0.03 ? 1 : Math.round(factor * 100) / 100;
+};
+
+const roundGrams = (grams: number) => (grams >= 20 ? Math.round(grams / 5) * 5 : Math.max(1, Math.round(grams)));
+
+/** "chicken breast: 255 g", "510 g", "200 ml" with each amount multiplied by `factor`. */
+export const scaleAmounts = (text: string, factor: number): string =>
+  factor === 1 ? text : text.replace(/(\d+(?:\.\d+)?)(\s*)(g|ml|kg|l)\b/gi, (_m, amount: string, space: string, unit: string) => `${roundGrams(Number(amount) * factor)}${space}${unit}`);
+
+const hasAmounts = (text: string) => /\d\s*(g|ml|kg|l)\b/i.test(text);
+
+/** A portion like "1 large plate" can't be scaled in place, so it says how much of it to eat. */
+export const scalePortionSize = (portion: string | null | undefined, factor: number): string | null | undefined => {
+  if (!portion || factor === 1) return portion;
+  if (hasAmounts(portion)) return scaleAmounts(portion, factor);
+  return `${portion} (${Math.round(factor * 100)}% portion)`;
+};
+
+type ScalableMeal = {
+  calories?: number | null;
+  protein?: number | null;
+  carbs?: number | null;
+  fats?: number | null;
+  portionSize?: string | null;
+  recipe?: string | null;
+};
+
+const times = (value: number | null | undefined, factor: number, digits = 0) => {
+  if (value === null || value === undefined) return value;
+  const scale = 10 ** digits;
+  return Math.round(value * factor * scale) / scale;
+};
+
+/** A plan meal as this user should eat it. Leaves the meal alone when the factor is 1. */
+export const scaleMeal = <Meal extends ScalableMeal>(meal: Meal, factor: number): Meal => {
+  if (factor === 1) return meal;
+  return {
+    ...meal,
+    calories: times(meal.calories, factor),
+    protein: times(meal.protein, factor, 1),
+    carbs: times(meal.carbs, factor, 1),
+    fats: times(meal.fats, factor, 1),
+    portionSize: scalePortionSize(meal.portionSize, factor),
+    recipe: meal.recipe ? scaleAmounts(meal.recipe, factor) : meal.recipe,
+  };
+};
+
+type ScalablePlan = { calories?: number | null; caloriesMin?: number | null; caloriesMax?: number | null };
+
+/**
+ * A plan's calories for this user, keeping what it was written for in `baseCalories` and the
+ * factor in `portionFactor` (the app shows both).
+ */
+export const scalePlan = <Plan extends ScalablePlan>(plan: Plan, factor: number): Plan & { baseCalories: number | null; portionFactor: number } => ({
+  ...plan,
+  calories: times(plan.calories, factor),
+  caloriesMin: times(plan.caloriesMin, factor),
+  caloriesMax: times(plan.caloriesMax, factor),
+  baseCalories: plan.calories ?? null,
+  portionFactor: factor,
+});
+
+/** A plan with its days and meals, every portion multiplied by `factor`. */
+export const scalePlanWithDays = <Meal extends ScalableMeal, Day extends { dietPlanMeals: Meal[] }, Plan extends ScalablePlan & { dietPlanDays: Day[] }>(
+  plan: Plan,
+  factor: number,
+) => ({
+  ...scalePlan(plan, factor),
+  dietPlanDays: plan.dietPlanDays.map((day) => ({ ...day, dietPlanMeals: day.dietPlanMeals.map((meal) => scaleMeal(meal, factor)) })),
+});
+
+/** What a user needs a day, from their onboarding answers (null when unknown). */
+export const userCalorieTarget = async (userId: string): Promise<number | null> =>
+  dailyCalorieTarget(
+    await prisma.questionnaire.findFirst({
+      where: { userId },
+      select: { goal: true, gender: true, dateOfBirth: true, height: true, heightUnit: true, weight: true, weightUnit: true, typicalDayType: true },
+    }),
+  );
+
+/**
+ * The signed-in app user's daily target for a public read route, or null for guests and admins
+ * (the admin panel edits plans as written, so it must never see scaled portions).
+ */
+export const viewerCalorieTarget = async (req: Request): Promise<number | null> => {
+  const header = req.headers?.authorization;
+  if (!header?.startsWith('Bearer ')) return null;
+  try {
+    const decoded = verifyAccessToken(header.substring(7)) as { userId?: string; roleId?: string };
+    if (!decoded.userId) return null;
+    if (decoded.roleId && decoded.roleId === (await getAdminRoleId())) return null;
+    return await userCalorieTarget(decoded.userId);
+  } catch {
+    return null;
+  }
+};

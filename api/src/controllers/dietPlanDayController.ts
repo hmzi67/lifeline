@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { inMealTimeOrder, withMealsInTimeOrder } from '../utils/mealOrder.js';
+import { portionFactor, scaleMeal, viewerCalorieTarget } from '../utils/portionScale.js';
 
 // Get all days for a diet plan
 export const getDietPlanDays = async (req: Request, res: Response): Promise<void> => {
@@ -19,9 +20,15 @@ export const getDietPlanDays = async (req: Request, res: Response): Promise<void
       orderBy: { dayNumber: 'asc' }
     });
 
+    // Portions fitted to the signed-in user's daily calories.
+    const target = await viewerCalorieTarget(req);
+    const plan = target ? await prisma.dietPlan.findUnique({ where: { id: dietId }, select: { calories: true } }) : null;
+    const factor = portionFactor(target, plan?.calories);
+    const scaled = factor === 1 ? days : days.map((day) => ({ ...day, dietPlanMeals: day.dietPlanMeals.map((meal) => scaleMeal(meal, factor)) }));
+
     res.status(200).json({
       success: true,
-      data: withMealsInTimeOrder(days),
+      data: withMealsInTimeOrder(scaled),
       message: 'Diet plan days retrieved successfully'
     });
   } catch (error) {

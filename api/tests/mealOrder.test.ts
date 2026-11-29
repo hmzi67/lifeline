@@ -2,7 +2,12 @@ export {};
 
 // A day's meals come out in the order they are eaten: the app listed Dinner above Breakfast,
 // because the database returns a day's meals in no set order (2026-11-28).
-const mockPrisma: any = { dietPlanDay: { findMany: jest.fn() }, userActiveDietPlan: { findFirst: jest.fn() } };
+const mockPrisma: any = {
+  dietPlanDay: { findMany: jest.fn() },
+  userActiveDietPlan: { findFirst: jest.fn() },
+  // No onboarding answers: portions stay as written.
+  questionnaire: { findFirst: jest.fn(async () => null) },
+};
 jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(() => mockPrisma), Prisma: {} }));
 
 const { inMealTimeOrder, mealTimeRank } = require('../src/utils/mealOrder') as typeof import('../src/utils/mealOrder');

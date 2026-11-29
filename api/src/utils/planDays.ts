@@ -10,8 +10,14 @@ export const planLengthDays = (duration: unknown, menuDays: number): number => {
   return Math.max(menuDays, Number.isFinite(stated) && stated > 0 ? Math.floor(stated) : 0);
 };
 
+/** The menu's days that have meals (days loaded without their meals all count). */
+export const filledDays = <Day extends { dietPlanMeals?: unknown[] }>(days: Day[]): Day[] =>
+  days.filter((day) => !day.dietPlanMeals || day.dietPlanMeals.length > 0);
+
 /** The menu day that plan day `planDay` (1 = the first) uses, or undefined outside the plan. */
-export const menuDayFor = <Day extends { dayNumber: number }>(days: Day[], planDay: number, duration?: unknown): Day | undefined => {
+export const menuDayFor = <Day extends { dayNumber: number; dietPlanMeals?: unknown[] }>(allDays: Day[], planDay: number, duration?: unknown): Day | undefined => {
+  // A day without meals could never be finished, so it isn't part of the menu.
+  const days = filledDays(allDays);
   if (!days.length || !Number.isFinite(planDay) || planDay < 1) return undefined;
   if (duration !== undefined && planDay > planLengthDays(duration, days.length)) return undefined;
   const menu = [...days].sort((a, b) => a.dayNumber - b.dayNumber);

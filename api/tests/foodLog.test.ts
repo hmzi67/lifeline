@@ -87,6 +87,21 @@ describe('calorie intake', () => {
     await getCaloriesIntake(request, res);
 
     expect(res.body.data.macros).toEqual({ protein: 35, carbs: 70, fat: 20.5 });
+    // The meal without macros is shown apart in the ring.
+    expect(res.body.data.unsplitCalories).toBe(300);
+  });
+
+  it('counts a plan meal\'s macros at the portion it was logged at', async () => {
+    // A 400 kcal meal logged at 300 kcal (portions fitted to the user): three quarters of each macro.
+    mockPrisma.dietMealLog.findMany.mockResolvedValue([{ calories: 300, mealId: 'm1', meal: { calories: 400, protein: 30, carbs: 40, fats: 12 } }]);
+    mockPrisma.foodLog.findMany.mockResolvedValue([]);
+    mockPrisma.userActiveDietPlan.findFirst.mockResolvedValue(null);
+    const res = createResponse();
+
+    await getCaloriesIntake(request, res);
+
+    expect(res.body.data.macros).toEqual({ protein: 22.5, carbs: 30, fat: 9 });
+    expect(res.body.data.unsplitCalories).toBe(0);
   });
 
   it('still counts logged food without an active diet plan', async () => {

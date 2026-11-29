@@ -7,6 +7,7 @@ import { canSee, isAdminViewer, listedDietPlans } from '../utils/contentStatus.j
 import { toKg, toMeters } from '../utils/bodyUnits.js';
 import { dailyCalorieTarget } from '../utils/calorieTarget.js';
 import { dietPlanProblems } from '../utils/dietPlanProblems.js';
+import { portionFactor, scalePlan, viewerCalorieTarget } from '../utils/portionScale.js';
 import { GOAL_NAME_WORDS, PLAN_GOALS, parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
 import { parsePlanGender, planSuitsGender, userGenderKey } from '../utils/planGender.js';
 
@@ -213,7 +214,7 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
 
         if (goalKeywords) {
           const goalKey = userGoalKey(questionnaire.goal);
-          personalizedDietPlans = personalizedDietPlans.filter((plan) => {
+          const forGoal = personalizedDietPlans.filter((plan) => {
             // A plan with a goal is listed for that goal, and for any goal its name states.
             if (plan.goal && goalKey) {
               return plan.goal === goalKey || includesAnyKeyword(normalizeText(plan.name), GOAL_NAME_WORDS[goalKey]);
@@ -221,6 +222,9 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
             // Plans without one are still found by the words in their name and description.
             return includesAnyKeyword(buildPlanSearchText(plan), goalKeywords);
           });
+          // No plan for this goal yet: every plan, since portions are fitted to the user's calories
+          // below (an empty Diet tab helped no one).
+          if (forGoal.length || !target) personalizedDietPlans = forGoal;
         }
 
         // Plans for everyone and for the user's gender; something rather than nothing if none fit.
@@ -243,6 +247,11 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
             // Then the plans closest to what the user needs a day.
             return target && a.calories && b.calories ? Math.abs(a.calories - target) - Math.abs(b.calories - target) : 0;
           });
+        }
+
+        // Each plan as this user eats it: portions fitted to their daily calories.
+        if (target && !isAdminViewer(req)) {
+          personalizedDietPlans = personalizedDietPlans.map((plan) => scalePlan(plan, portionFactor(target, plan.calories)));
         }
       }
     }
@@ -297,9 +306,10 @@ export const getDietPlanById = async (req: Request, res: Response): Promise<void
       return;
     }
 
+    const target = isAdminViewer(req) ? null : await viewerCalorieTarget(req);
     res.status(200).json({
       success: true,
-      data: withCategory(dietPlan),
+      data: scalePlan(withCategory(dietPlan), portionFactor(target, dietPlan.calories)),
       message: 'Diet plan retrieved successfully'
     });
   } catch (error) {
