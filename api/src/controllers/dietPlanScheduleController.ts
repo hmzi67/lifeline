@@ -1,4 +1,5 @@
 import { prisma } from '../config/database.js';
+import { refreshPlanAllergens } from '../services/planAllergens.js';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 
@@ -127,6 +128,8 @@ export const saveDietPlanSchedule = async (req: Request, res: Response): Promise
         }
       }
     }, { timeout: 30_000 });
+    // The plan's excluded foods (Dairy, Gluten, Eggs, Fish) follow its meals.
+    await refreshPlanAllergens(dietId);
 
     const saved = await prisma.dietPlanDay.findMany({
       where: { dietId },

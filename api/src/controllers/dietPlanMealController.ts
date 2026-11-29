@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { portionFactor, scaleMeal, scalePlan, viewerCalorieTarget } from '../utils/portionScale.js';
+import { refreshPlanAllergens } from '../services/planAllergens.js';
 
 /** A meal (with its day and plan) as the signed-in app user eats it. */
 const forViewer = <M extends { calories: number | null; day: { diet: { calories: number | null } } }>(meal: M, target: number | null): M => {
@@ -145,6 +146,8 @@ export const createDietPlanMeal = async (req: Request, res: Response): Promise<v
         day: true
       }
     });
+    // The plan's excluded foods (Dairy, Gluten, Eggs, Fish) follow its meals.
+    await refreshPlanAllergens(meal.day.dietId);
 
     res.status(201).json({
       success: true,
@@ -195,6 +198,7 @@ export const updateDietPlanMeal = async (req: Request, res: Response): Promise<v
         day: true
       }
     });
+    await refreshPlanAllergens(meal.day.dietId);
 
     res.status(200).json({
       success: true,
@@ -231,6 +235,8 @@ export const deleteDietPlanMeal = async (req: Request, res: Response): Promise<v
     await prisma.dietPlanMeal.delete({
       where: { id }
     });
+    const day = await prisma.dietPlanDay.findUnique({ where: { id: existingMeal.dayId }, select: { dietId: true } });
+    if (day) await refreshPlanAllergens(day.dietId);
 
     res.status(200).json({
       success: true,

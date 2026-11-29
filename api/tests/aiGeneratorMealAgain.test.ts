@@ -10,6 +10,9 @@ const mockPrisma: any = {
   $transaction: jest.fn(async (work: any) => (typeof work === 'function' ? work(mockPrisma) : Promise.all(work))),
 };
 jest.mock('../src/config/database', () => ({ prisma: mockPrisma }));
+// The plan's allergens are re-read after a meal changes (covered in planAllergens.test.ts).
+const mockRefreshAllergens = jest.fn(async (_planId: string) => undefined);
+jest.mock('../src/services/planAllergens', () => ({ refreshPlanAllergens: (planId: string) => mockRefreshAllergens(planId) }));
 
 const mockChat = jest.fn();
 jest.mock('../src/services/aiGenerator/openai', () => ({

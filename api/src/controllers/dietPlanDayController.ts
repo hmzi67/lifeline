@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { inMealTimeOrder, withMealsInTimeOrder } from '../utils/mealOrder.js';
-import { portionFactor, scaleMeal, viewerCalorieTarget } from '../utils/portionScale.js';
+import { portionFactor, scaleMeal, userCalorieTarget, viewerUserId } from '../utils/portionScale.js';
+import { userExcludedFoods, withExcludedNote } from '../services/planAllergens.js';
 
 // Get all days for a diet plan
 export const getDietPlanDays = async (req: Request, res: Response): Promise<void> => {
@@ -20,11 +21,16 @@ export const getDietPlanDays = async (req: Request, res: Response): Promise<void
       orderBy: { dayNumber: 'asc' }
     });
 
-    // Portions fitted to the signed-in user's daily calories.
-    const target = await viewerCalorieTarget(req);
+    // Portions fitted to the signed-in user's daily calories, and a note on each meal that holds
+    // a food they exclude.
+    const viewer = await viewerUserId(req);
+    const target = viewer ? await userCalorieTarget(viewer) : null;
+    const excluded = await userExcludedFoods(viewer);
     const plan = target ? await prisma.dietPlan.findUnique({ where: { id: dietId }, select: { calories: true } }) : null;
     const factor = portionFactor(target, plan?.calories);
-    const scaled = factor === 1 ? days : days.map((day) => ({ ...day, dietPlanMeals: day.dietPlanMeals.map((meal) => scaleMeal(meal, factor)) }));
+    const scaled = factor === 1 && !excluded.length
+      ? days
+      : days.map((day) => ({ ...day, dietPlanMeals: day.dietPlanMeals.map((meal) => withExcludedNote(scaleMeal(meal, factor), excluded)) }));
 
     res.status(200).json({
       success: true,

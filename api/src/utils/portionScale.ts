@@ -114,13 +114,19 @@ export const userCalorieTarget = async (userId: string): Promise<number | null> 
  * (the admin panel edits plans as written, so it must never see scaled portions).
  */
 export const viewerCalorieTarget = async (req: Request): Promise<number | null> => {
+  const userId = await viewerUserId(req);
+  return userId ? userCalorieTarget(userId) : null;
+};
+
+/** The signed-in app user reading a public route, or null for guests and admins. */
+export const viewerUserId = async (req: Request): Promise<string | null> => {
   const header = req.headers?.authorization;
   if (!header?.startsWith('Bearer ')) return null;
   try {
     const decoded = verifyAccessToken(header.substring(7)) as { userId?: string; roleId?: string };
     if (!decoded.userId) return null;
     if (decoded.roleId && decoded.roleId === (await getAdminRoleId())) return null;
-    return await userCalorieTarget(decoded.userId);
+    return decoded.userId;
   } catch {
     return null;
   }

@@ -4,6 +4,7 @@
  * checks as a full save. The best version is always written, and what still fails is listed on the
  * plan, so the admin never pays for a result they can't see.
  */
+import { refreshPlanAllergens } from '../planAllergens.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
@@ -220,6 +221,8 @@ export const regenerateMeal = async (batchId: string, planId: string, mealId: st
     });
     await tx.aiGenerationBatch.update({ where: { id: batchId }, data: { costUsd: { increment: costUsd } } });
   });
+  // The new dish may hold a food the old one didn't (the recipes above carry the ingredient lists).
+  await refreshPlanAllergens(planId);
 
   return { mealId, name: made.name, dayNumber: day.dayNumber, problems: best.errors, costUsd };
 };

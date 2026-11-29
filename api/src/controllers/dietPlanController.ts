@@ -7,7 +7,10 @@ import { canSee, isAdminViewer, listedDietPlans } from '../utils/contentStatus.j
 import { toKg, toMeters } from '../utils/bodyUnits.js';
 import { safeTarget } from '../utils/safeTarget.js';
 import { dietPlanProblems } from '../utils/dietPlanProblems.js';
-import { portionFactor, scalePlan, viewerCalorieTarget } from '../utils/portionScale.js';
+import { portionFactor, scalePlan, userCalorieTarget, viewerUserId } from '../utils/portionScale.js';
+import { userExcludedFoods } from '../services/planAllergens.js';
+import { userExclusions } from '../utils/allergens.js';
+import { forDiabetes, forExclusions, withoutFarPlans } from '../utils/planFit.js';
 import { GOAL_NAME_WORDS, PLAN_GOALS, parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
 import { parsePlanGender, planSuitsGender, userGenderKey } from '../utils/planGender.js';
 
@@ -209,6 +212,8 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
           dateOfBirth: true,
           typicalDayType: true,
           goalWeight: true,
+          allergenFood: true,
+          isDiabetic: true,
         },
       });
 
@@ -265,9 +270,17 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
           });
         }
 
-        // Each plan as this user eats it: portions fitted to their daily calories.
-        if (target && !isAdminViewer(req)) {
-          personalizedDietPlans = personalizedDietPlans.map((plan) => scalePlan(plan, portionFactor(target, plan.calories)));
+        if (!isAdminViewer(req)) {
+          // With diabetes: plans written for it first, none written to pack in calories.
+          if (questionnaire.isDiabetic) personalizedDietPlans = forDiabetes(personalizedDietPlans);
+          // Foods the user excludes (Dairy, Gluten, Eggs, Fish): plans free of them when there
+          // are any, otherwise every plan labelled with what it contains.
+          personalizedDietPlans = forExclusions(personalizedDietPlans, userExclusions(questionnaire.allergenFood));
+          if (target) {
+            // Plans whose portions would have to change too much are left out while enough closer
+            // ones remain; then each plan as this user eats it, portions fitted to their calories.
+            personalizedDietPlans = withoutFarPlans(personalizedDietPlans, target).map((plan) => scalePlan(plan, portionFactor(target, plan.calories)));
+          }
         }
       }
     }
@@ -322,10 +335,13 @@ export const getDietPlanById = async (req: Request, res: Response): Promise<void
       return;
     }
 
-    const target = isAdminViewer(req) ? null : await viewerCalorieTarget(req);
+    const viewer = isAdminViewer(req) ? null : await viewerUserId(req);
+    const target = viewer ? await userCalorieTarget(viewer) : null;
+    // With what the plan holds of the foods this user excludes.
+    const [forViewer] = forExclusions([withCategory(dietPlan)], await userExcludedFoods(viewer));
     res.status(200).json({
       success: true,
-      data: scalePlan(withCategory(dietPlan), portionFactor(target, dietPlan.calories)),
+      data: scalePlan(forViewer, portionFactor(target, dietPlan.calories)),
       message: 'Diet plan retrieved successfully'
     });
   } catch (error) {

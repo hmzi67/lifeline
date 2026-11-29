@@ -5,6 +5,8 @@ import { isPublished } from '../utils/contentStatus.js';
 import { dayAfter, dayKeyOf, localDayKey } from '../utils/planDays.js';
 import { withMealsInTimeOrder } from '../utils/mealOrder.js';
 import { portionFactor, scalePlanWithDays, userCalorieTarget } from '../utils/portionScale.js';
+import { userExcludedFoods, withExcludedNote } from '../services/planAllergens.js';
+import { forExclusions } from '../utils/planFit.js';
 
 /** The user's current plan: the one not ended. A unique index keeps it to one per user. */
 const openPlanWhere = (userId: string) => ({ userId, endedAt: null });
@@ -58,7 +60,15 @@ export const getUserActiveDietPlan = async (req: Request, res: Response): Promis
     }
 
     // The plan as this user eats it: portions fitted to their daily calories.
-    const diet = activePlan.diet ? scalePlanWithDays(activePlan.diet, portionFactor(await userCalorieTarget(userId), activePlan.diet.calories)) : null;
+    const fitted = activePlan.diet ? scalePlanWithDays(activePlan.diet, portionFactor(await userCalorieTarget(userId), activePlan.diet.calories)) : null;
+    // With a note on each meal that holds a food the user excludes, and on the plan.
+    const excluded = await userExcludedFoods(userId);
+    const diet = fitted && excluded.length
+      ? {
+          ...forExclusions([fitted], excluded)[0],
+          dietPlanDays: fitted.dietPlanDays.map((day) => ({ ...day, dietPlanMeals: day.dietPlanMeals.map((meal) => withExcludedNote(meal, excluded)) })),
+        }
+      : fitted;
 
     res.status(200).json({
       success: true,

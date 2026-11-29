@@ -18,6 +18,9 @@ const mockPrisma = {
 };
 
 jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(() => mockPrisma) }));
+// The plan's allergens are re-read after its meals change (covered in planAllergens.test.ts).
+const mockRefreshAllergens = jest.fn(async (_dietId: string) => undefined);
+jest.mock('../src/services/planAllergens', () => ({ refreshPlanAllergens: (dietId: string) => mockRefreshAllergens(dietId) }));
 
 import { saveDietPlanSchedule } from '../src/controllers/dietPlanScheduleController';
 import { saveExercisePlanSchedule } from '../src/controllers/exercisePlanBuilderController';

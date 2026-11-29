@@ -8,6 +8,7 @@ import { checkCuisine, cuisineName } from './dietRules.js';
 import { checkDietPlan, dailyCalories, DietDayComputed, DietSpec, scalePortionsToTarget } from './validate.js';
 import { existingPlanNames } from './exerciseTools.js';
 import { PLAN_LENGTH_DAYS } from './constants.js';
+import { mealAllergens, planAllergens } from '../../utils/allergens.js';
 import type { NutritionSource } from './constants.js';
 import type { AgentState, ToolResult } from './agentTypes.js';
 
@@ -277,6 +278,9 @@ const writeDietPlanDraft = async (
         // The app repeats the menu (plan.days) until the plan's length is reached.
         duration: `${Math.max(PLAN_LENGTH_DAYS, plan.days.length)} days`,
         cuisineName: cuisineName(spec.cuisine),
+        dietType: spec.dietType,
+        // Every meal's ingredients are known here, so the plan's allergens are complete.
+        ...planAllergens(days.flatMap((day) => day.meals.map((meal) => ({ name: meal.name, ingredients: meal.ingredientList })))),
       };
       let planId = state.planId;
       if (planId) {
@@ -299,6 +303,8 @@ const writeDietPlanDraft = async (
             carbs: meal.carbs,
             fats: meal.fat,
             recipe: recipeText(meal),
+            ingredients: meal.ingredientList.map((item) => ({ name: item.name, grams: Math.round(item.grams) })),
+            allergens: mealAllergens({ name: meal.name, ingredients: meal.ingredientList }).allergens,
           })),
         });
       }

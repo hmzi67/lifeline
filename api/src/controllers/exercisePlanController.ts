@@ -1,3 +1,4 @@
+import { byFitnessLevel } from '../utils/planLevel.js';
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
@@ -79,9 +80,13 @@ export const getAllExercisePlans = async (req: Request, res: Response): Promise<
       ? await prisma.userActiveExercisePlan.findMany({ where: { userId: userId! }, select: { planId: true } })
       : [];
 
+    // Plans at the user's fitness level first; a beginner sees advanced plans last.
+    const fitness = userId ? await prisma.questionnaire.findFirst({ where: { userId }, select: { fitnessLevel: true } }) : null;
+    const forLevel = byFitnessLevel(exercisePlans, fitness?.fitnessLevel);
+
     res.status(200).json({
       success: true,
-      data: plansForLimitations(exercisePlans, limitations, started.map((s) => s.planId)),
+      data: plansForLimitations(forLevel, limitations, started.map((s) => s.planId)),
       nextCursor,
       message: 'Exercise plans retrieved successfully'
     });

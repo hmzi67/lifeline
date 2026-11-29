@@ -303,6 +303,12 @@ model DietPlan {
   goal               String?              @db.VarChar(50)
   /// draft (made by the AI generator, admins only) or published (visible in the app).
   status             String               @default("published") @db.VarChar(20)
+  /// The diet type the plan was written for ("Keto", "Diabetes type 2", ...), when known.
+  dietType           String?              @map("diet_type") @db.VarChar(50)
+  /// Foods users exclude (Dairy, Gluten, Eggs, Fish) that some meal of the plan contains.
+  allergens          String[]             @default([])
+  /// True once every meal's ingredients were read, so an empty `allergens` means "none".
+  allergensChecked   Boolean              @default(false) @map("allergens_checked")
   /// The AI generation batch that created this row, if any.
   aiBatchId          String?              @map("ai_batch_id")
   aiBatch            AiGenerationBatch?   @relation(fields: [aiBatchId], references: [id], onDelete: SetNull)
@@ -364,6 +370,10 @@ model DietPlanMeal {
   fats         Float?
   image        String?       @db.Text
   recipe       String?       @db.Text
+  /// What the meal is made of: [{ name, grams }]. Null when only the recipe text is known.
+  ingredients  Json?
+  /// Foods users exclude (Dairy, Gluten, Eggs, Fish) found among the ingredients.
+  allergens    String[]      @default([])
   day          DietPlanDay   @relation(fields: [dayId], references: [id])
   mealType     MealType      @relation(fields: [mealTypeId], references: [id])
   dietMealLogs DietMealLog[]
