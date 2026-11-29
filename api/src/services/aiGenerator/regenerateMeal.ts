@@ -14,6 +14,7 @@ import { cuisineName, dietRulebook } from './dietRules.js';
 import { fitAndCheckDays, nutritionSourcesOf, recipeText } from './dietTools.js';
 import { macroTargets, targetsText } from './macros.js';
 import { pictureFor } from './media.js';
+import { mealStockSubject } from './stockSearch.js';
 import { aiSettings, chat, ChatMessage } from './openai.js';
 import { revisedSpec, splitRecipe } from './revise.js';
 import { caloriesText, DietSpec } from './validate.js';
@@ -168,7 +169,7 @@ export const regenerateMeal = async (batchId: string, planId: string, mealId: st
         batch.mediaSource as MediaSource,
         {
           prompt: `Realistic overhead food photo of the ${cuisine} home-cooked dish "${made.name}" (made with ${made.ingredients.slice(0, 5).join(', ')}), served the way it is eaten in a ${cuisine} home, in local tableware, natural light. Only this dish and its usual sides. No text.`,
-          stockQuery: `${cuisine} ${made.name}`,
+          stock: mealStockSubject(made.name),
         },
         AbortSignal.timeout(PICTURE_TIMEOUT_MS),
       );

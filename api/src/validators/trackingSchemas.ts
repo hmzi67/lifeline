@@ -112,6 +112,7 @@ export const userExerciseBody = z.object({ userId: id, exerciseId: id });
 export const foodScanBody = z.object({
   // Base64 of an image up to the scanner's own byte limit; the route's JSON limit caps it too.
   image_base64: z.string().max(30 * 1024 * 1024).nullish(),
+  ai_provider: z.string().max(30).nullish(),
   mime_type: text(50),
 });
 

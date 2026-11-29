@@ -197,13 +197,14 @@ const Field: React.FC<{ label: string; hint?: string; group?: boolean; children:
     );
 };
 
-const NumberInput: React.FC<{ value: string; onChange: (v: string) => void; min: number; max: number; placeholder?: string }> = ({
+const NumberInput: React.FC<{ value: string; onChange: (v: string) => void; min: number; max: number; placeholder?: string; step?: number }> = ({
     value,
     onChange,
     min,
     max,
     placeholder,
-}) => <input type="number" className={inputClass} value={value} min={min} max={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+    step,
+}) => <input type="number" className={inputClass} value={value} min={min} max={max} step={step} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
 
 const ServiceStatus: React.FC<{ status: GeneratorStatus | null }> = ({ status }) => {
     if (!status) return null;
@@ -322,7 +323,7 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
     }
 
     return (
-        <form onSubmit={submit} className="space-y-6">
+        <form onSubmit={submit} onChange={() => error && setError('')} className="space-y-6">
             <div className="flex gap-2">
                 {(['exercise', 'diet'] as PlanKind[]).map((value) => (
                     <button
@@ -451,7 +452,7 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                     <NumberInput value={planCount} onChange={setPlanCount} min={1} max={status?.limits.maxPlansPerBatch ?? 30} />
                 </Field>
                 <Field label="Spending limit (USD)" hint="New plans stop starting once reached">
-                    <NumberInput value={costCap} onChange={setCostCap} min={0} max={status?.limits.maxCostCapUsd ?? 100} />
+                    <NumberInput value={costCap} onChange={setCostCap} min={0.01} step={0.01} max={status?.limits.maxCostCapUsd ?? 100} />
                 </Field>
             </div>
 
@@ -489,8 +490,25 @@ const progressText = (batch: GenerationBatch) => {
 
 const settingsText = (batch: GenerationBatch) => {
     const s = batch.settings ?? {};
-    if (batch.kind === 'exercise') return `${(s.levels ?? []).map(capital).join(', ')} · ${(s.focusAreas ?? []).join(', ')} · ${s.weeks}w × ${s.daysPerWeek}d`;
-    return `${(s.goals ?? []).map((g: string) => GOAL_LABELS[g] ?? g).join(', ')} · ${(s.dietTypes ?? []).join(', ')} · ${s.days} days`;
+    const parts =
+        batch.kind === 'exercise'
+            ? [
+                  (s.levels ?? []).map(capital).join(', '),
+                  (s.focusAreas ?? []).join(', '),
+                  `${s.weeks}w × ${s.daysPerWeek}d`,
+                  s.minutesPerSession ? `${s.minutesPerSession} min` : '',
+                  s.noFloorExercises ? 'no floor' : '',
+                  s.lowImpactOnly ? 'low impact' : '',
+                  s.bodyweightOnly ? 'no equipment' : '',
+              ]
+            : [
+                  (s.goals ?? []).map((g: string) => GOAL_LABELS[g] ?? g).join(', '),
+                  (s.dietTypes ?? []).join(', '),
+                  `${s.days} days`,
+                  s.gender && s.gender !== 'all' ? (GENDER_LABELS[s.gender] ?? s.gender) : '',
+                  s.caloriesMin && s.caloriesMax ? `${s.caloriesMin}-${s.caloriesMax} kcal` : '',
+              ];
+    return parts.filter(Boolean).join(' · ');
 };
 
 const BatchList: React.FC<{ batches: GenerationBatch[]; onOpen: (id: string) => void }> = ({ batches, onOpen }) => {

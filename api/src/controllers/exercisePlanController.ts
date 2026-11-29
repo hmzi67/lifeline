@@ -4,7 +4,26 @@ import { cursorArgs, cursorPage } from '../utils/pagination.js';
 import { canSee, FILLED_EXERCISE_PLANS, isAdminViewer, listedExercisePlans } from '../utils/contentStatus.js';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
+import { limitationNotes, limitationsOf, plansForLimitations } from '../utils/planLimitations.js';
 import { parsePlanGender, planGenderWhere, userGenderKey } from '../utils/planGender.js';
+
+/** The signed-in app user's id; null for admins, guests and bad tokens. */
+const appUserId = (req: Request): string | null => {
+  if (isAdminViewer(req)) return null;
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return null;
+  try {
+    return verifyAccessToken(header.substring(7)).userId;
+  } catch {
+    return null;
+  }
+};
+
+const userLimitations = async (userId: string | null): Promise<string[]> => {
+  if (!userId) return [];
+  const questionnaire = await prisma.questionnaire.findFirst({ where: { userId }, select: { physicalLimitations: true } });
+  return limitationsOf(questionnaire?.physicalLimitations);
+};
 
 /**
  * For a signed-in app user: plans for their goal (or with no goal) and for their gender (or for
@@ -12,15 +31,8 @@ import { parsePlanGender, planGenderWhere, userGenderKey } from '../utils/planGe
  * without a known goal or gender, or when no published plan would be left.
  */
 const goalFilterFor = async (req: Request) => {
-  if (isAdminViewer(req)) return {};
-  const header = req.headers.authorization;
-  if (!header?.startsWith('Bearer ')) return {};
-  let userId: string;
-  try {
-    userId = verifyAccessToken(header.substring(7)).userId;
-  } catch {
-    return {};
-  }
+  const userId = appUserId(req);
+  if (!userId) return {};
 
   const questionnaire = await prisma.questionnaire.findFirst({ where: { userId }, select: { goal: true, gender: true } });
   const goal = userGoalKey(questionnaire?.goal);
@@ -60,9 +72,16 @@ export const getAllExercisePlans = async (req: Request, res: Response): Promise<
     });
     const { items: exercisePlans, nextCursor } = cursorPage(exercisePlansPage, req.query);
 
+    // Plans that suit the user's physical limitations, the most suitable first.
+    const userId = appUserId(req);
+    const limitations = await userLimitations(userId);
+    const started = limitations.length
+      ? await prisma.userActiveExercisePlan.findMany({ where: { userId: userId! }, select: { planId: true } })
+      : [];
+
     res.status(200).json({
       success: true,
-      data: exercisePlans,
+      data: plansForLimitations(exercisePlans, limitations, started.map((s) => s.planId)),
       nextCursor,
       message: 'Exercise plans retrieved successfully'
     });
@@ -110,9 +129,11 @@ export const getExercisePlanById = async (req: Request, res: Response): Promise<
       return;
     }
 
+    const limitations = await userLimitations(appUserId(req));
+
     res.status(200).json({
       success: true,
-      data: exercisePlan,
+      data: limitations.length ? { ...exercisePlan, limitationNotes: limitationNotes(exercisePlan, limitations) } : exercisePlan,
       message: 'Exercise plan retrieved successfully'
     });
   } catch (error) {

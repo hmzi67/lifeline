@@ -17,6 +17,7 @@ import {
   runExerciseTool,
 } from './exerciseTools.js';
 import { pictureFor, stockVideo } from './media.js';
+import { exerciseStockSubject, mealStockSubject } from './stockSearch.js';
 import { aiSettings, chat, ChatMessage, ToolDefinition } from './openai.js';
 import { caloriesText, describeRules, DietSpec, ExerciseRules, sessionBand } from './validate.js';
 import { macroTargets, targetsText } from './macros.js';
@@ -466,7 +467,7 @@ const addMedia = async (
         source,
         {
           prompt: `Bright, appetising, realistic photo for a ${kind === 'exercise' ? 'fitness workout plan' : 'healthy meal plan'} called "${plan.name}". No text, no logos.`,
-          stockQuery:
+          stock:
             kind === 'exercise'
               ? `${String(state.spec.focusArea ?? '')} workout`
               : `${String(state.spec.dietType ?? '')} healthy food`,
@@ -536,7 +537,7 @@ const addMedia = async (
               source,
               {
                 prompt: `Realistic photo of a person doing the exercise "${exercise.name}" with correct form, plain gym background. No text.`,
-                stockQuery: `${exercise.name} exercise`,
+                stock: exerciseStockSubject(exercise.name ?? ''),
               },
               signal
             )
@@ -548,7 +549,7 @@ const addMedia = async (
         const video =
           (live && alreadyMade[id]?.videoUrl) ||
           (await attempt(`video: ${exercise.name}`, () =>
-            stockVideo(`${exercise.name} exercise`, signal)
+            stockVideo(exerciseStockSubject(exercise.name ?? ''), signal)
           ));
         if (video) await keep('videoUrl', video);
       }
@@ -604,7 +605,7 @@ const addMedia = async (
         source,
         {
           prompt: `Realistic overhead food photo of the ${cuisine} home-cooked dish "${name}"${madeWith.get(name) ? ` (made with ${madeWith.get(name)})` : ''}, served the way it is eaten in a ${cuisine} home, in local tableware, natural light. Only this dish and its usual sides. No text.`,
-          stockQuery: `${cuisine} ${name}`,
+          stock: mealStockSubject(name),
         },
         signal
       )

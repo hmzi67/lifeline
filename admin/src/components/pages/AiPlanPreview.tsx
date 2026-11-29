@@ -342,7 +342,7 @@ const AiPlanPreview: React.FC<{ batchId: string; planId: string; canEditMedia: b
                         {plan?.kind === 'diet'
                             ? [GOAL_LABELS[plan.goal ?? ''] ?? plan.goal, plan.calories ? `${plan.calories} kcal/day` : null, plan.duration, plan.cuisineName].filter(Boolean).join(' · ')
                             : plan
-                              ? [capital(plan.level), plan.durationWeeks ? `${plan.durationWeeks} weeks` : null].filter(Boolean).join(' · ')
+                              ? [capital(plan.level), plan.durationWeeks ? `${plan.durationWeeks} week${plan.durationWeeks === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ')
                               : ''}
                     </DialogDescription>
                 </DialogHeader>

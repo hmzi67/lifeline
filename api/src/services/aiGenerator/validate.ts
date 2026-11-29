@@ -41,7 +41,12 @@ export const describeRules = (rules: ExerciseRules) => [
 /** Rest assumed after every set when estimating how long a session takes. */
 export const REST_PER_SET_MIN = 0.5;
 /** Accepted session length (sets x (duration + rest)) around the requested minutes. */
-export const sessionBand = (minutesPerSession: number) => ({ low: Math.round(minutesPerSession * 0.5), high: Math.round(minutesPerSession * 1.4) });
+export const sessionBand = (minutesPerSession: number) => ({
+  /** Below this a plan can't be saved. */
+  floor: Math.round(minutesPerSession * 0.6),
+  low: Math.round(minutesPerSession * 0.75),
+  high: Math.round(minutesPerSession * 1.4),
+});
 
 const LEVEL_RANK: Record<string, number> = { beginner: 1, intermediate: 2, advanced: 3 };
 
@@ -105,14 +110,17 @@ export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, k
           }
         }
       }
-      const { low, high } = sessionBand(spec.minutesPerSession);
+      const { floor, low, high } = sessionBand(spec.minutesPerSession);
       // Compare the same rounded number the message shows, so "15 min" never fails a 15 min minimum.
       const shown = Math.round(minutes);
       if (day.exercises.length && (shown < low || shown > high)) {
         // One typical set (45 sec + 30 sec rest) is 1.25 min; tell the model roughly how many to change.
         const sets = Math.max(1, Math.ceil((shown < low ? low - minutes : minutes - high) / 1.25));
         const setsText = `${sets} set${sets === 1 ? '' : 's'}`;
-        if (shown < low) {
+        if (shown < floor) {
+          // Half the time the admin asked for is a different plan.
+          errors.push(`${where} is too short: about ${shown} min, it must be ${low}-${high} min (add about ${setsText} or an exercise).`);
+        } else if (shown < low) {
           // A slightly short day is still usable, so it doesn't block saving (it cost many retries).
           warnings.push(`${where} is a bit short: about ${shown} min, aim for ${low}-${high} min (add about ${setsText} or an exercise).`);
         } else {
@@ -324,6 +332,25 @@ export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes
           `${label}: ${problem.macro} is ${Math.round(problem.percent)}% of calories; this plan needs ${low}-${high}%. Changing portions can't fix this day, so change a dish: ${macroHints(type)[problem.macro][tooLow ? 'low' : 'high']}.`,
         );
       }
+    }
+  }
+
+  // The same lunch or dinner on most days is a boring plan however good the numbers are. Breakfasts
+  // and snacks may repeat. Not checked when only some days are being made again.
+  if (!options.someDays && days.length > 2) {
+    const mostDays = Math.ceil(days.length / 2);
+    const times = new Map<string, { label: string; days: Set<number> }>();
+    for (const day of days) {
+      for (const meal of day.meals) {
+        if (!/lunch|dinner/i.test(meal.mealType)) continue;
+        const key = `${meal.mealType}|${meal.name.trim().toLowerCase()}`.toLowerCase();
+        const entry = times.get(key) ?? { label: `${meal.mealType} "${meal.name}"`, days: new Set<number>() };
+        entry.days.add(day.dayNumber);
+        times.set(key, entry);
+      }
+    }
+    for (const { label, days: onDays } of times.values()) {
+      if (onDays.size > mostDays) errors.push(`${label} is on ${onDays.size} of ${days.length} days; use it on at most ${mostDays} and put a different dish of the cuisine on the others.`);
     }
   }
 

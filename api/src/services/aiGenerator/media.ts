@@ -4,6 +4,8 @@ import sharp from 'sharp';
 import { getUploadRootPath, storedFileName } from '../../middleware/upload.js';
 import { generateImage } from './openai.js';
 import type { MediaSource } from './constants.js';
+import { bestStockHit, coverStockSubject } from './stockSearch.js';
+import type { StockSubject } from './stockSearch.js';
 
 /**
  * Pictures and videos for generated content, stored in our own uploads folder (the app never
@@ -43,7 +45,7 @@ const pixabayKey = () => process.env.PIXABAY_API_KEY ?? '';
 
 /** Pixabay search (photos or videos). The key goes in the query string; q is capped at 100 characters. */
 const pixabay = async (kind: 'photo' | 'video', query: string, signal: AbortSignal) => {
-  const params = new URLSearchParams({ key: pixabayKey(), q: query.slice(0, 100), safesearch: 'true', per_page: '3' });
+  const params = new URLSearchParams({ key: pixabayKey(), q: query.slice(0, 100), safesearch: 'true', per_page: '20' });
   if (kind === 'photo') params.set('image_type', 'photo');
   const endpoint = kind === 'photo' ? 'https://pixabay.com/api/' : 'https://pixabay.com/api/videos/';
   const response = await fetch(`${endpoint}?${params}`, { signal });
@@ -60,25 +62,34 @@ const download = async (url: string, signal: AbortSignal, maxBytes: number): Pro
   return data.length > maxBytes ? null : data;
 };
 
-const stockPhoto = async (query: string, signal: AbortSignal): Promise<MediaResult> => {
+/** The first photo that really shows the subject; none is better than a wrong one. */
+const stockPhoto = async (subject: StockSubject, signal: AbortSignal): Promise<MediaResult> => {
   if (!pixabayKey()) return { url: null, costUsd: 0, note: 'PIXABAY_API_KEY is not set; no stock image added.' };
-  const result = await pixabay('photo', query, signal);
-  const hit = result?.hits?.[0];
-  const src = hit?.largeImageURL || hit?.webformatURL;
-  if (!src) return { url: null, costUsd: 0, note: `No stock image found for "${query}".` };
+  let src: string | undefined;
+  for (const [index, query] of subject.queries.entries()) {
+    const result = await pixabay('photo', query, signal);
+    const hit: any = bestStockHit<any>(result?.hits ?? [], subject, index);
+    src = hit?.largeImageURL || hit?.webformatURL;
+    if (src) break;
+  }
+  if (!src) return { url: null, costUsd: 0, note: `No matching stock photo for "${subject.queries[0]}".` };
   const data = await download(src, signal, 10 * 1024 * 1024);
   return data ? { url: await savePicture(data, 'image/jpeg'), costUsd: 0 } : { url: null, costUsd: 0, note: 'Stock image download failed.' };
 };
 
-/** A short stock clip for an exercise (smallest rendition at least 640 px wide), or nothing. */
-export const stockVideo = async (query: string, signal: AbortSignal): Promise<MediaResult> => {
+/** A short stock clip that really shows the exercise (smallest rendition at least 640 px wide), or nothing. */
+export const stockVideo = async (subject: StockSubject, signal: AbortSignal): Promise<MediaResult> => {
   if (!pixabayKey()) return { url: null, costUsd: 0, note: 'PIXABAY_API_KEY is not set; no video added.' };
-  const result = await pixabay('video', query, signal);
-  const files = (result?.hits ?? [])
-    .flatMap((hit: any) => Object.values(hit.videos ?? {}) as any[])
-    .filter((file: any) => file?.url && Number(file.width) >= 640)
-    .sort((a: any, b: any) => Number(a.width) - Number(b.width));
-  if (!files.length) return { url: null, costUsd: 0, note: `No stock video found for "${query}".` };
+  let files: any[] = [];
+  for (const [index, query] of subject.queries.entries()) {
+    const result = await pixabay('video', query, signal);
+    const hit: any = bestStockHit<any>(result?.hits ?? [], subject, index);
+    files = (Object.values(hit?.videos ?? {}) as any[])
+      .filter((file: any) => file?.url && Number(file.width) >= 640)
+      .sort((a: any, b: any) => Number(a.width) - Number(b.width));
+    if (files.length) break;
+  }
+  if (!files.length) return { url: null, costUsd: 0, note: `No matching stock video for "${subject.queries[0]}".` };
   const data = await download(files[0].url, signal, MAX_VIDEO_BYTES);
   return data ? { url: await saveUpload(data, 'video/mp4'), costUsd: 0 } : { url: null, costUsd: 0, note: 'Stock video was too large or failed to download.' };
 };
@@ -105,13 +116,14 @@ const savePicture = async (data: Buffer, fallback: 'image/png' | 'image/jpeg') =
 /** One picture for a meal, exercise or plan cover from the batch's chosen source. */
 export const pictureFor = async (
   source: MediaSource,
-  subject: { prompt: string; stockQuery: string },
+  subject: { prompt: string; stock: StockSubject | string },
   signal: AbortSignal,
 ): Promise<MediaResult> => {
   if (source === 'admin_upload') return { url: null, costUsd: 0 };
-  if (source === 'stock') return stockPhoto(subject.stockQuery, signal);
+  const stockSubject = typeof subject.stock === 'string' ? coverStockSubject(subject.stock) : subject.stock;
+  if (source === 'stock') return stockPhoto(stockSubject, signal);
   if (source === 'stock_or_ai') {
-    const stock = await stockPhoto(subject.stockQuery, signal);
+    const stock = await stockPhoto(stockSubject, signal);
     if (stock.url) return stock;
   }
   const image = await generateImage(subject.prompt, signal);

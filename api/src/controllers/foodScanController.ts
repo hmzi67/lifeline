@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { aiSettings } from '../services/aiGenerator/openai.js';
 
 const FOOD_SCAN_PROMPT = `You are a food recognition and nutrition-estimation engine inside a mobile app.
 You receive a single photo and must analyze its contents.
@@ -43,12 +44,16 @@ JSON shape:
 }`;
 
 const foodScanConfig = {
-  endpoint: process.env.FOOD_SCAN_ENDPOINT || 'https://api.groq.com/openai/v1/chat/completions',
-  model: process.env.FOOD_SCAN_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct',
   requestTimeoutMs: Number(process.env.FOOD_SCAN_REQUEST_TIMEOUT_MS || 30000),
-  maxTokens: Number(process.env.FOOD_SCAN_MAX_TOKENS || 800),
-  temperature: Number(process.env.FOOD_SCAN_TEMPERATURE || 0.2),
+  // Enough for the model's own reasoning as well as the answer.
+  maxTokens: Number(process.env.AI_FOOD_SCAN_MAX_TOKENS || 4000),
   maxImageBytes: Number(process.env.FOOD_SCAN_MAX_IMAGE_BYTES || 19 * 1024 * 1024),
+};
+
+/** Where photos go: OpenAI, with the plan generator's key. AI_FOOD_SCAN_MODEL picks another (vision) model. */
+const scanProvider = () => {
+  const { apiKey, baseUrl, agentModel } = aiSettings();
+  return { apiKey, endpoint: `${baseUrl}/chat/completions`, model: process.env.AI_FOOD_SCAN_MODEL || agentModel };
 };
 
 type FoodConfidence = 'high' | 'medium' | 'low';
@@ -174,8 +179,15 @@ export const scanFood = async (req: Request, res: Response) => {
     return sendFoodScanError(res, 413, 'too_large', 'Image is too large. Try a smaller photo.');
   }
 
-  if (!process.env.GROQ_API_KEY) {
-    console.error('Food scan: GROQ_API_KEY is not set');
+  // Builds up to 13 asked users to agree to another service by name and don't send this, so their
+  // photos must not go to OpenAI.
+  if (req.body?.ai_provider !== 'openai') {
+    return sendFoodScanError(res, 503, 'server', 'Please update Lifeline to use the food scanner.');
+  }
+
+  const provider = scanProvider();
+  if (!provider.apiKey) {
+    console.error('Food scan: OPENAI_API_KEY is not set');
     return sendFoodScanError(res, 503, 'server', 'The food scanner is unavailable right now. Please try again later.');
   }
 
@@ -183,18 +195,17 @@ export const scanFood = async (req: Request, res: Response) => {
   const timeoutId = setTimeout(() => controller.abort(), foodScanConfig.requestTimeoutMs);
 
   try {
-    const groqResponse = await fetch(foodScanConfig.endpoint, {
+    const aiResponse = await fetch(provider.endpoint, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+        Authorization: `Bearer ${provider.apiKey}`,
         'Content-Type': 'application/json',
       },
       signal: controller.signal,
       body: JSON.stringify({
-        model: foodScanConfig.model,
+        model: provider.model,
         response_format: { type: 'json_object' },
-        temperature: foodScanConfig.temperature,
-        max_tokens: foodScanConfig.maxTokens,
+        max_completion_tokens: foodScanConfig.maxTokens,
         messages: [
           {
             role: 'system',
@@ -219,33 +230,33 @@ export const scanFood = async (req: Request, res: Response) => {
       }),
     });
 
-    const groqText = await groqResponse.text();
+    const aiText = await aiResponse.text();
 
-    if (!groqResponse.ok) {
-      if (groqResponse.status === 401 || groqResponse.status === 403) {
-        console.error(`Food scan: the AI service refused our key (${groqResponse.status})`);
+    if (!aiResponse.ok) {
+      if (aiResponse.status === 401 || aiResponse.status === 403) {
+        console.error(`Food scan: the AI service refused our key (${aiResponse.status})`);
         return sendFoodScanError(res, 503, 'server', 'The food scanner is unavailable right now. Please try again later.');
       }
 
-      if (groqResponse.status === 429) {
+      if (aiResponse.status === 429) {
         return sendFoodScanError(res, 429, 'rate_limit', 'Too many requests. Try again in a moment.');
       }
 
-      if (groqResponse.status >= 500) {
+      if (aiResponse.status >= 500) {
         return sendFoodScanError(res, 503, 'server', 'Food scanner is temporarily unavailable.');
       }
 
       return sendFoodScanError(res, 503, 'server', 'Food scanner request failed.');
     }
 
-    let groqPayload: any;
+    let aiPayload: any;
     try {
-      groqPayload = JSON.parse(groqText);
+      aiPayload = JSON.parse(aiText);
     } catch {
       return sendFoodScanError(res, 502, 'parse', 'Scanner returned unreadable output.');
     }
 
-    const content = groqPayload?.choices?.[0]?.message?.content;
+    const content = aiPayload?.choices?.[0]?.message?.content;
     if (typeof content !== 'string') {
       return sendFoodScanError(res, 502, 'parse', 'Scanner returned unreadable output.');
     }

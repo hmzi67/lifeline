@@ -91,17 +91,19 @@ describe('exercise plan checks', () => {
     ]);
     // A short day is a warning (still saved), with a plain hint.
     const shortCheck = checkExercisePlan(spec, short, exercises);
-    expect(shortCheck.errors).toEqual([]);
-    expect(shortCheck.warnings.join()).toMatch(/is a bit short: about 3 min, aim for 5-14 min \(add about 2 sets/);
+    expect(shortCheck.errors.join()).toMatch(/is too short: about 3 min, it must be 8-14 min \(add about/);
   });
 
   it('does not flag a day whose time rounds to the minimum it shows', () => {
-    // 30 min target -> 15-42. 5 x 2 sets of 55 sec = 10 sets x (55 + 30 sec) = 14.2 min, shown as 14: rejected.
-    // 5 x 2 sets of 58 sec = 14.67 min, shown as 15: allowed.
-    const thirty = { ...spec, minutesPerSession: 30 };
+    // 20 min target -> refused under 12, short under 15. 10 sets x (55 + 30 sec) = 14.2 min, shown as 14: short.
+    // 10 sets x (58 + 30 sec) = 14.67 min, shown as 15: fine. 10 sets x (30 + 30 sec) = 10 min: refused.
+    const thirty = { ...spec, minutesPerSession: 20 };
     const rows = (duration: string) => ['e1', 'e2', 'e3', 'e4', 'e5'].map((exerciseId) => ({ exerciseId, sets: 2, duration }));
     const five = new Map([...exercises, ['e5', { id: 'e5', name: 'Lunge', difficulty: 'beginner' }]]);
-    expect(checkExercisePlan(thirty, day(rows('55 sec')), five).warnings.join()).toMatch(/about 14 min/);
+    const fourteen = checkExercisePlan(thirty, day(rows('55 sec')), five);
+    expect(fourteen.errors).toEqual([]);
+    expect(fourteen.warnings.join()).toMatch(/about 14 min/);
+    expect(checkExercisePlan(thirty, day(rows('30 sec')), five).errors.join()).toMatch(/too short: about 10 min/);
     const rounded = checkExercisePlan(thirty, day(rows('58 sec')), five);
     expect(rounded.errors).toEqual([]);
     expect(rounded.warnings.join()).not.toMatch(/short/);
@@ -146,6 +148,16 @@ describe('diet plan checks', () => {
     const errors = checkDietPlan(dietSpec, days, ['Breakfast', 'Lunch']).errors.join('\n');
     expect(errors).toMatch(/within 10% of 1800/);
     expect(errors).toMatch(/moon cheese/);
+  });
+
+  it('refuses the same lunch on most days, but not breakfast', () => {
+    const spec = { ...dietSpec, days: 3 };
+    const plan = (lunches: string[]) =>
+      lunches.map((lunch, i) => ({ dayNumber: i + 1, meals: [meal('Oats', 900), meal(lunch, 900, { mealType: 'Lunch' })] }));
+    const types = ['Breakfast', 'Lunch'];
+    expect(checkDietPlan(spec, plan(['Salan', 'salan', 'Salan']), types).errors.join()).toMatch(/Lunch "Salan" is on 3 of 3 days; use it on at most 2/);
+    expect(checkDietPlan(spec, plan(['Salan', 'Salan', 'Dal']), types).errors).toEqual([]);
+    expect(checkDietPlan(spec, plan(['Salan', 'Salan', 'Salan']), types, { someDays: true }).errors).toEqual([]);
   });
 
   it('enforces the diet type', () => {
@@ -230,7 +242,7 @@ describe('session length limits', () => {
       { exerciseId: 'e2', sets: 6, duration: '2 min' },
       { exerciseId: 'e3', sets: 6, duration: '2 min' },
     ]);
-    expect(checkExercisePlan(spec, long, exercises).errors.join()).toMatch(/is too long: about 45 min, it must be 5-14 min \(remove about/);
+    expect(checkExercisePlan(spec, long, exercises).errors.join()).toMatch(/is too long: about 45 min, it must be 8-14 min \(remove about/);
   });
 });
 
