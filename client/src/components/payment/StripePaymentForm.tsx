@@ -139,6 +139,11 @@ export default function StripePaymentForm({
                 onSuccess();
             }
         } catch (err: any) {
+            // An earlier attempt was paid after all: the plan is active and nothing was charged now.
+            if (err?.response?.status === 409 && err?.response?.data?.code === "ALREADY_PAID") {
+                onSuccess?.();
+                return;
+            }
             const errorMessage =
                 err?.response?.data?.message ||
                 err?.response?.data?.error ||

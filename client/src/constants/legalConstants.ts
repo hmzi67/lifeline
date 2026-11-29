@@ -84,15 +84,15 @@ export const TERMS_CONDITIONS_DATA: LegalPageData = {
       items: [
         {
           label: "Billing",
-          text: "If LifeLine offers paid features, premium tiers, or in-app purchases, billing will be handled directly through your Google Play Store Account.",
+          text: "If LifeLine offers paid features, premium tiers, or in-app purchases, App Store subscriptions are billed by Apple; plans paid by card are billed through Stripe.",
         },
         {
           label: "Automatic Renewal",
-          text: "Subscriptions automatically renew unless auto-renew is turned off at least 24 hours before the end of the current billing period in your Google Play settings.",
+          text: "App Store subscriptions renew automatically unless auto-renew is turned off at least 24 hours before the end of the current period. Plans paid by card are one-time passes and never renew.",
         },
         {
           label: "Cancellations & Refunds",
-          text: "Managing and canceling subscriptions or requesting refunds must be done via your Google Play account settings in accordance with Google Play refund policies.",
+          text: "App Store subscriptions are managed, cancelled and refunded through your Apple account. For plans paid by card, contact us.",
         },
       ],
     },
