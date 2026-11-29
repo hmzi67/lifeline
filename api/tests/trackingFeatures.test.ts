@@ -41,6 +41,14 @@ describe('medication adherence', () => {
     expect(summary).toMatchObject({ taken: 2, skipped: 1, missed: 2, takenPercent: 40, skippedPercent: 20, missedPercent: 40 });
   });
 
+  it('counts every unmarked dose of a twice-daily medicine as missed', async () => {
+    // Added 2 days before "today": two past days x 2 doses = 4 doses, 1 of them taken.
+    mockPrisma.medication.findMany.mockResolvedValue([{ id: 'med-3', frequency: 'Twice daily', addedAt: new Date('2026-10-20T09:00:00Z') }]);
+    mockPrisma.medicationIntake.findMany.mockResolvedValue([{ medicationId: 'med-3', date: new Date('2026-10-20'), status: 'TAKEN' }]);
+    const summary = await medicationAdherence('user-1', 30, '2026-10-22');
+    expect(summary).toMatchObject({ taken: 1, missed: 3 });
+  });
+
   it('never counts "as needed" medications as missed', async () => {
     mockPrisma.medication.findMany.mockResolvedValue([{ id: 'med-2', frequency: 'As needed', addedAt: new Date('2026-10-01') }]);
     mockPrisma.medicationIntake.findMany.mockResolvedValue([]);
@@ -67,15 +75,36 @@ describe('recording a dose', () => {
     expect(mockPrisma.medicationIntake.upsert).not.toHaveBeenCalled();
   });
 
-  it('stores one mark per medication per day', async () => {
-    mockPrisma.medication.findFirst.mockResolvedValue({ id: 'med-1' });
+  const record = async (frequency: string, body: object) => {
+    mockPrisma.medicationIntake.upsert.mockClear();
+    mockPrisma.medication.findFirst.mockResolvedValue({ id: 'med-1', frequency });
     mockPrisma.medicationIntake.upsert.mockResolvedValue({ id: 'i1' });
     const res = createResponse();
-    await recordIntake({ user: { id: 'user-1' }, params: { id: 'med-1' }, body: { date: '2026-10-22', status: 'SKIPPED' } } as any, res);
-    expect(res.statusCode).toBe(200);
-    expect(mockPrisma.medicationIntake.upsert.mock.calls[0][0].where).toEqual({
-      medicationId_date: { medicationId: 'med-1', date: new Date('2026-10-22') },
-    });
+    await recordIntake({ user: { id: 'user-1' }, params: { id: 'med-1' }, body: { date: '2026-10-22', status: 'TAKEN', ...body } } as any, res);
+    return res.statusCode;
+  };
+  const savedDose = () => mockPrisma.medicationIntake.upsert.mock.calls[0][0].where.medicationId_date_doseIndex;
+
+  it('stores one mark per dose of the day (older app builds send no dose: the first)', async () => {
+    expect(await record('Daily', { status: 'SKIPPED' })).toBe(200);
+    expect(savedDose()).toEqual({ medicationId: 'med-1', date: new Date('2026-10-22'), doseIndex: 0 });
+  });
+
+  it('records the second and third dose of a medicine taken more than once a day', async () => {
+    expect(await record('Twice daily', { dose: 1 })).toBe(200);
+    expect(savedDose().doseIndex).toBe(1);
+    expect(await record('Three times daily', { dose: 2 })).toBe(200);
+  });
+
+  it('refuses a dose the medicine does not have', async () => {
+    expect(await record('Daily', { dose: 1 })).toBe(400);
+    expect(await record('Twice daily', { dose: 2 })).toBe(400);
+    expect(mockPrisma.medicationIntake.upsert).not.toHaveBeenCalled();
+  });
+
+  it('lets an as-needed medicine be recorded several times a day', async () => {
+    expect(await record('As needed', { dose: 3 })).toBe(200);
+    expect(await record('As needed', { dose: 6 })).toBe(400);
   });
 });
 

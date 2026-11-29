@@ -179,6 +179,8 @@ const submissionSchema = z
     purpose: optionalText,
     description: challengeFields.shape.description,
     scheduledAt: dateTime,
+    // The start day on the creator's own calendar (YYYY-MM-DD); app builds from before it send none.
+    startDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     durationDays: z.coerce
       .number()
       .refine(days => (CHALLENGE_DURATIONS as readonly number[]).includes(days), {
@@ -190,6 +192,21 @@ const submissionSchema = z
     message: 'Challenge time must be in the future',
     path: ['scheduledAt'],
   });
+
+const DAY_MS = 86_400_000;
+
+/**
+ * A submitted challenge's last day. Counted on the creator's calendar when the app sends their
+ * start day: a 7-day challenge starting 1 Dec at 2 AM in Pakistan (still 30 Nov in UTC) ends on
+ * 7 Dec, not 6 Dec. A start day more than a day from the start time is ignored, like none.
+ */
+export const submittedEndDate = (scheduledAt: Date, durationDays: number, startDay?: string): Date => {
+  const fromStartTime = new Date(scheduledAt.getTime() + (durationDays - 1) * DAY_MS);
+  if (!startDay) return fromStartTime;
+  const firstDay = new Date(`${startDay}T00:00:00Z`);
+  if (Number.isNaN(firstDay.getTime()) || Math.abs(firstDay.getTime() - scheduledAt.getTime()) > 1.5 * DAY_MS) return fromStartTime;
+  return new Date(firstDay.getTime() + (durationDays - 1) * DAY_MS);
+};
 
 const MAX_PENDING_SUBMISSIONS = 5;
 
@@ -489,7 +506,7 @@ export const submitChallenge = async (req: Request, res: Response): Promise<void
     const userId = (req as any).user?.id as string | undefined;
     if (!userId) throw new AppError('Authentication required', 401);
 
-    const data = submissionSchema.parse(req.body);
+    const { startDay, ...data } = submissionSchema.parse(req.body);
 
     const pending = await prisma.challenge.count({
       where: { submittedById: userId, approvalStatus: 'PENDING' },
@@ -514,7 +531,7 @@ export const submitChallenge = async (req: Request, res: Response): Promise<void
         // the challenge runs for durationDays from its start.
         dailyFee: DEFAULT_DAILY_FEE,
         entryFee: DEFAULT_DAILY_FEE * data.durationDays,
-        endDate: new Date(data.scheduledAt.getTime() + (data.durationDays - 1) * 86400000),
+        endDate: submittedEndDate(data.scheduledAt, data.durationDays, startDay),
         status: 'ACTIVE',
         approvalStatus: 'PENDING',
         submittedById: userId,

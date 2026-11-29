@@ -130,3 +130,21 @@ describe('challenges are completed on their last day', () => {
     expect(canCompleteChallenge({ ...challenge, status: 'COMPLETED' })).toBe(true);
   });
 });
+
+describe("a submitted challenge's last day", () => {
+  const { submittedEndDate } = require('../src/controllers/challengeController') as typeof import('../src/controllers/challengeController');
+  const lastDay = (scheduledAt: string, days: number, startDay?: string) => submittedEndDate(new Date(scheduledAt), days, startDay).toISOString().slice(0, 10);
+
+  it("is counted on the creator's calendar", () => {
+    // 1 Dec, 2 AM in Pakistan is still 30 Nov in UTC: seven days end on 7 Dec, not 6 Dec.
+    expect(lastDay('2026-11-30T21:00:00Z', 7, '2026-12-01')).toBe('2026-12-07');
+    // 30 Nov, 9 PM in New York is already 1 Dec in UTC: seven days end on 6 Dec, not 7 Dec.
+    expect(lastDay('2026-12-01T02:00:00Z', 7, '2026-11-30')).toBe('2026-12-06');
+    expect(lastDay('2026-12-01T10:00:00Z', 30, '2026-12-01')).toBe('2026-12-30');
+  });
+
+  it('falls back to the start time for older app builds, and for a start day that does not fit it', () => {
+    expect(lastDay('2026-11-30T21:00:00Z', 7)).toBe('2026-12-06');
+    expect(lastDay('2026-12-01T10:00:00Z', 7, '2027-01-15')).toBe('2026-12-07');
+  });
+});

@@ -31,6 +31,20 @@ export const minutesSlept = (timeStart: string, timeEnd: string): number => {
   return (toMinutes(timeEnd) - toMinutes(timeStart) + 24 * 60) % (24 * 60);
 };
 
+/** Nobody sleeps longer in one night; more than this is bed and wake time swapped. Same as the app. */
+export const MAX_NIGHT_MINUTES = 16 * 60;
+
+const CLOCK_TIME = /^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
+/** Why these times ("HH:mm") can't be a night, in words for the user, or null. */
+export const sleepTimesProblem = (timeStart: string, timeEnd: string): string | null => {
+  if (!CLOCK_TIME.test(timeStart) || !CLOCK_TIME.test(timeEnd)) return 'Invalid time format. Use HH:mm';
+  const minutes = minutesSlept(timeStart, timeEnd);
+  if (minutes === 0) return 'Bed time and wake time are the same.';
+  if (minutes > MAX_NIGHT_MINUTES) return `That would be ${Math.round(minutes / 60)} hours of sleep. Bed time and wake time may be the wrong way round.`;
+  return null;
+};
+
 // Create a new sleep log
 export const createSleepLog = async (req: Request, res: Response) => {
   try {
@@ -52,14 +66,9 @@ export const createSleepLog = async (req: Request, res: Response) => {
       });
     }
 
-    // Validate time format (HH:mm or HH:mm:ss)
-    const timeRegex = /^\d{1,2}:\d{2}(:\d{2})?$/;
-    if (!timeRegex.test(timeStart) || !timeRegex.test(timeEnd)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid time format. Use HH:mm',
-      });
-    }
+    // Real clock times, and a night that someone could have slept.
+    const problem = typeof timeStart === 'string' && typeof timeEnd === 'string' ? sleepTimesProblem(timeStart, timeEnd) : 'Invalid time format. Use HH:mm';
+    if (problem) return res.status(400).json({ success: false, message: problem });
 
     const sleepLog = await prisma.sleepLog.create({
       data: {
@@ -67,7 +76,8 @@ export const createSleepLog = async (req: Request, res: Response) => {
         date: new Date(date),
         timeStart: new Date(`1970-01-01T${timeStart}Z`),
         timeEnd: new Date(`1970-01-01T${timeEnd}Z`),
-        durationMinutes: durationMinutes ?? minutesSlept(timeStart, timeEnd),
+        // Worked out here from the times; a length sent by the app could disagree with them.
+        durationMinutes: minutesSlept(timeStart, timeEnd),
         sleepQuality: sleepQuality ?? null,
       },
       include: {
@@ -240,27 +250,21 @@ export const updateSleepLog = async (req: Request, res: Response) => {
       });
     }
 
-    // Validate time format if provided
-    const timeRegex = /^\d{1,2}:\d{2}(:\d{2})?$/;
-    if (timeStart && !timeRegex.test(timeStart)) {
-      return res.status(400).json({ success: false, message: 'Invalid timeStart format. Use HH:mm' });
-    }
-    if (timeEnd && !timeRegex.test(timeEnd)) {
-      return res.status(400).json({ success: false, message: 'Invalid timeEnd format. Use HH:mm' });
+    // The night as it will be after the edit: real clock times, and one someone could have slept.
+    const hhmm = (time: Date | null) => time?.toISOString().slice(11, 16);
+    const start = timeStart ?? hhmm(existingLog.timeStart);
+    const end = timeEnd ?? hhmm(existingLog.timeEnd);
+    if (timeStart || timeEnd) {
+      const problem = typeof start === 'string' && typeof end === 'string' ? sleepTimesProblem(start, end) : 'Invalid time format. Use HH:mm';
+      if (problem) return res.status(400).json({ success: false, message: problem });
     }
 
     const data: any = {};
     if (date) data.date = new Date(date);
     if (timeStart) data.timeStart = new Date(`1970-01-01T${timeStart}Z`);
     if (timeEnd) data.timeEnd = new Date(`1970-01-01T${timeEnd}Z`);
-    if (durationMinutes !== undefined) data.durationMinutes = durationMinutes;
-    else if (timeStart || timeEnd) {
-      // Keep the stored length in step with edited times.
-      const hhmm = (time: Date | null) => time?.toISOString().slice(11, 16);
-      const start = timeStart ?? hhmm(existingLog.timeStart);
-      const end = timeEnd ?? hhmm(existingLog.timeEnd);
-      if (start && end) data.durationMinutes = minutesSlept(start, end);
-    }
+    // The stored length always follows the times (a length sent by the app could disagree).
+    if ((timeStart || timeEnd) && start && end) data.durationMinutes = minutesSlept(start, end);
     if (sleepQuality !== undefined) data.sleepQuality = sleepQuality;
 
     const sleepLog = await prisma.sleepLog.update({

@@ -857,12 +857,14 @@ model MedicationIntake {
   medicationId String     @map("medication_id")
   userId       String     @map("user_id")
   date         DateTime   @db.Date
+  /// Which of the day's doses this is: 0 for the first (and for once-a-day medicines), 1 for the second...
+  doseIndex    Int        @default(0) @map("dose_index")
   status       String     @db.VarChar(10)
   recordedAt   DateTime   @default(now()) @map("recorded_at")
   medication   Medication @relation(fields: [medicationId], references: [id], onDelete: Cascade)
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([medicationId, date])
+  @@unique([medicationId, date, doseIndex])
   @@index([userId, date])
   @@map("medication_intakes")
 }

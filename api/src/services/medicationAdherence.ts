@@ -1,4 +1,5 @@
 import { prisma } from '../config/database.js';
+import { dosesPerDay } from '../utils/medicationDoses.js';
 
 const DAY_MS = 86400000;
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
@@ -31,13 +32,20 @@ export const medicationAdherence = async (userId: string, days: number, today: s
     }),
   ]);
 
-  const recorded = new Set(intakes.map((intake) => `${intake.medicationId}:${dayKey(intake.date)}`));
+  // How many of a medicine's doses were marked (taken or skipped) on each day.
+  const recorded = new Map<string, number>();
+  for (const intake of intakes) {
+    const key = `${intake.medicationId}:${dayKey(intake.date)}`;
+    recorded.set(key, (recorded.get(key) ?? 0) + 1);
+  }
   const taken = intakes.filter((intake) => intake.status === 'TAKEN').length;
   const skipped = intakes.filter((intake) => intake.status === 'SKIPPED').length;
 
   let missed = 0;
   for (const medication of medications) {
-    if (medication.frequency?.toLowerCase().includes('needed')) continue;
+    const doses = dosesPerDay(medication.frequency);
+    // As needed: nothing is ever missed.
+    if (!doses) continue;
     const added = medication.addedAt ? new Date(dayKey(medication.addedAt)) : start;
     const frequency = medication.frequency?.trim().toLowerCase();
     for (let t = Math.max(start.getTime(), added.getTime()); t < end.getTime(); t += DAY_MS) {
@@ -46,7 +54,8 @@ export const medicationAdherence = async (userId: string, days: number, today: s
       const sinceAdded = Math.round((t - added.getTime()) / DAY_MS);
       if (frequency === 'weekly' && sinceAdded % 7 !== 0) continue;
       if (frequency === 'every other day' && sinceAdded % 2 !== 0) continue;
-      if (!recorded.has(`${medication.id}:${dayKey(new Date(t))}`)) missed += 1;
+      // Every dose of the day left unmarked is a missed one ("Twice daily" has two).
+      missed += Math.max(0, doses - (recorded.get(`${medication.id}:${dayKey(new Date(t))}`) ?? 0));
     }
   }
 
