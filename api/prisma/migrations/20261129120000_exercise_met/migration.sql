@@ -5,19 +5,16 @@ ALTER TABLE "exercises" ADD COLUMN "met" DECIMAL(4,1);
 
 -- MET from the exercise name (same table as src/utils/exerciseCalories.ts metForExercise).
 UPDATE "exercises" SET "met" = CASE
-  WHEN "name" ~* '(burpee|jump(ing)?[ -]?(squat|lunge|rope)|skipping|tuck jump|box jump|sprint)' THEN 8
-  WHEN "name" ~* '(jumping jack|star jump|high knee|mountain climber|skater|butt kick|plyo)' THEN 8
-  WHEN "name" ~* '(run|jog)' THEN 9
-  WHEN "name" ~* '(cycl|bike|spin)' THEN 7
-  WHEN "name" ~* '(row(ing)? machine|erg)' THEN 7
-  WHEN "name" ~* 'swim' THEN 7
-  WHEN "name" ~* '(kettlebell swing|thruster|clean|snatch)' THEN 6
-  WHEN "name" ~* '(squat|lunge|step[ -]?up|deadlift|hinge|good morning|split)' THEN 5
-  WHEN "name" ~* '(push[ -]?up|press|dip|pull[ -]?up|chin[ -]?up|row|curl|raise|fly|extension|shrug)' THEN 4
-  WHEN "name" ~* '(plank|crunch|sit[ -]?up|bridge|dead bug|bird dog|hollow|leg raise|twist|superman|core|ab)' THEN 3.8
-  WHEN "name" ~* '(march|walk|step touch|side step)' THEN 3.5
-  WHEN "name" ~* '(yoga|pilates)' THEN 3
-  WHEN "name" ~* '(stretch|mobility|cool[ -]?down|breath|foam roll|circle|rotation|warm[ -]?up)' THEN 2.5
+  WHEN "name" ~* '\y(stretch\w*|mobility|cool[ -]?down|breath\w*|foam roll\w*|(arm|hip|ankle|neck|shoulder|knee|wrist)s? (circle|roll|rotation)s?|warm[ -]?up|cat[ -]cow)\y' THEN 2.5
+  WHEN "name" ~* '\y(burpees?|jump(ing)?[ -]?(squats?|lunges?|ropes?)|skipping|tuck jumps?|box jumps?|sprints?|jumping jacks?|star jumps?|high knees?|mountain climbers?|skaters?|butt kicks?|plyo\w*)\y' THEN 8
+  WHEN "name" ~* '\y(planks?|crunch(es)?|sit[ -]?ups?|bridges?|dead bugs?|bird dogs?|hollow|leg raises?|twists?|rotations?|superman|supermans|core|abs?)\y' THEN 3.8
+  WHEN "name" ~* '\y(run|runs|running|jog|jogging)\y' THEN 9
+  WHEN "name" ~* '\y(cycling|bike|biking|spin|spinning|rowing machine|rower|ergometer|swim|swimming)\y' THEN 7
+  WHEN "name" ~* '\y(kettlebell swings?|thrusters?|cleans?|snatch(es)?)\y' THEN 6
+  WHEN "name" ~* '\y(squats?|lunges?|step[ -]?ups?|deadlifts?|hinges?|good mornings?|wall sits?)\y' THEN 5
+  WHEN "name" ~* '\y(push[ -]?ups?|press(es)?|dips?|pull[ -]?ups?|chin[ -]?ups?|rows?|curls?|raises?|fly|flyes|flies|extensions?|shrugs?)\y' THEN 4
+  WHEN "name" ~* '\y(march|marching|marches|walk|walks|walking|step touch(es)?|side steps?)\y' THEN 3.5
+  WHEN "name" ~* '\y(yoga|pilates)\y' THEN 3
   WHEN coalesce("purpose", '') ~* '(cardio|hiit)' THEN 7
   ELSE 4
 END;

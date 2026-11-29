@@ -17,24 +17,21 @@ export const DEFAULT_MET = 4;
  * name. Order matters: the first match wins, so specific names come before general ones.
  */
 const MET_BY_NAME: [RegExp, number][] = [
-  [/burpee|jump(ing)?[ -]?(squat|lunge|rope)|skipping|tuck jump|box jump|sprint/i, 8],
-  [/jumping jack|star jump|high knee|mountain climber|skater|butt kick|plyo/i, 8],
-  [/run|jog/i, 9],
-  [/cycl|bike|spin/i, 7],
-  [/row(ing)? machine|erg/i, 7],
-  [/swim/i, 7],
-  [/kettlebell swing|thruster|clean|snatch/i, 6],
-  [/squat|lunge|step[ -]?up|deadlift|hinge|good morning|split/i, 5],
-  [/push[ -]?up|press|dip|pull[ -]?up|chin[ -]?up|row|curl|raise|fly|extension|shrug/i, 4],
-  [/plank|crunch|sit[ -]?up|bridge|dead bug|bird dog|hollow|leg raise|twist|superman|core|ab/i, 3.8],
-  [/march|walk|step touch|side step/i, 3.5],
-  [/yoga|pilates/i, 3],
-  [/stretch|mobility|cool[ -]?down|breath|foam roll|circle|rotation|warm[ -]?up/i, 2.5],
+  [/\b(stretch\w*|mobility|cool[ -]?down|breath\w*|foam roll\w*|(arm|hip|ankle|neck|shoulder|knee|wrist)s? (circle|roll|rotation)s?|warm[ -]?up|cat[ -]cow)\b/i, 2.5],
+  [/\b(burpees?|jump(ing)?[ -]?(squats?|lunges?|ropes?)|skipping|tuck jumps?|box jumps?|sprints?|jumping jacks?|star jumps?|high knees?|mountain climbers?|skaters?|butt kicks?|plyo\w*)\b/i, 8],
+  [/\b(planks?|crunch(es)?|sit[ -]?ups?|bridges?|dead bugs?|bird dogs?|hollow|leg raises?|twists?|rotations?|superman|supermans|core|abs?)\b/i, 3.8],
+  [/\b(run|runs|running|jog|jogging)\b/i, 9],
+  [/\b(cycling|bike|biking|spin|spinning|rowing machine|rower|ergometer|swim|swimming)\b/i, 7],
+  [/\b(kettlebell swings?|thrusters?|cleans?|snatch(es)?)\b/i, 6],
+  [/\b(squats?|lunges?|step[ -]?ups?|deadlifts?|hinges?|good mornings?|wall sits?)\b/i, 5],
+  [/\b(push[ -]?ups?|press(es)?|dips?|pull[ -]?ups?|chin[ -]?ups?|rows?|curls?|raises?|fly|flyes|flies|extensions?|shrugs?)\b/i, 4],
+  [/\b(march|marching|marches|walk|walks|walking|step touch(es)?|side steps?)\b/i, 3.5],
+  [/\b(yoga|pilates)\b/i, 3],
 ];
 
 /** A typical MET for an exercise, from its name (and purpose, e.g. "cardio"). */
 export const metForExercise = (name: string | null | undefined, purpose?: string | null): number => {
-  const text = `${name ?? ''} ${purpose ?? ''}`;
+  const text = name ?? '';
   for (const [pattern, met] of MET_BY_NAME) {
     if (pattern.test(text)) return met;
   }

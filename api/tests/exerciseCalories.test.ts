@@ -32,4 +32,15 @@ describe('exercise calories', () => {
     // No MET stored yet: rated from the name.
     expect(rowKcal({ sets: 3, duration: '45 sec', exercise: { name: 'March in Place' } })).toBe(10);
   });
+
+  it('matches whole words only: crunches are not running, a spinal twist is not a spin class', () => {
+    expect(metForExercise('Bicycle Crunches', 'core')).toBe(3.8);
+    expect(metForExercise('Trunk Rotation')).toBe(3.8);
+    expect(metForExercise('Spinal Twist')).toBe(3.8);
+    expect(metForExercise('Narrow Push-Up')).toBe(4);
+    expect(metForExercise('Stability Ball Squat')).toBe(5);
+    expect(metForExercise('Butterfly Stretch')).toBe(2.5);
+    expect(metForExercise('Treadmill Run')).toBe(9);
+    expect(metForExercise('Band Pull-Apart', 'core')).toBe(4);
+  });
 });
