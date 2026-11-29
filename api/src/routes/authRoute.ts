@@ -15,6 +15,7 @@ import {
     requestPasswordReset,
     resendVerificationEmail,
     resetPassword,
+    verifyResetCode,
     signup,
     verify,
 } from '../controllers/authController.js';
@@ -57,6 +58,7 @@ authRoute.get('/me', getCurrentUser);
 
 // Password reset routes
 authRoute.post('/request-password-reset', otpLimiter, validateBody(emailBody), requestPasswordReset);
+authRoute.post('/verify-reset-code', otpLimiter, validateBody(verifyEmailBody), verifyResetCode);
 authRoute.post('/reset-password', otpLimiter, validateBody(resetPasswordBody), resetPassword);
 
 // Verification route

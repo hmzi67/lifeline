@@ -1,4 +1,4 @@
-import { randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 
 export type OtpPurpose = 'verify_email' | 'reset_password';
 
@@ -12,13 +12,26 @@ type OtpState = {
   otpAttempts: number;
 };
 
-/** Columns to write when issuing a fresh 6-digit code. */
-export const issueOtp = (purpose: OtpPurpose, now = new Date()) => ({
-  otp: randomInt(100000, 1000000).toString(),
-  otpPurpose: purpose,
-  otpExpiresAt: new Date(now.getTime() + OTP_TTL_MS),
-  otpAttempts: 0,
-});
+/**
+ * What is stored instead of the code. Keyed with a server secret: a plain hash of 6 digits can
+ * be reversed by trying them all, so reading the database must not be enough to use a code.
+ */
+export const hashOtp = (code: string, purpose: OtpPurpose) =>
+  createHmac('sha256', process.env.OTP_SECRET || process.env.JWT_SECRET || '').update(`${purpose}:${code}`).digest('hex');
+
+/** A fresh 6-digit code to email, and the columns to write for it. */
+export const issueOtp = (purpose: OtpPurpose, now = new Date()) => {
+  const code = randomInt(100000, 1000000).toString();
+  return {
+    code,
+    columns: {
+      otp: hashOtp(code, purpose),
+      otpPurpose: purpose as string,
+      otpExpiresAt: new Date(now.getTime() + OTP_TTL_MS),
+      otpAttempts: 0,
+    },
+  };
+};
 
 /** Columns to write once a code is used. */
 export const clearedOtp = {
@@ -54,7 +67,7 @@ export const checkOtp = (
   if (!user.otp) return 'invalid';
   // Codes issued before expiry tracking existed have no expiry; treat them as expired.
   if (!user.otpExpiresAt || user.otpExpiresAt.getTime() <= now.getTime()) return 'expired';
-  return typeof submitted === 'string' && sameCode(submitted.trim(), user.otp) ? 'ok' : 'invalid';
+  return typeof submitted === 'string' && sameCode(hashOtp(submitted.trim(), purpose), user.otp) ? 'ok' : 'invalid';
 };
 
 /** Whether a wrong guess now is the last one this code allows. */
@@ -65,7 +78,7 @@ export const failedAttempt = (user: OtpState) =>
   isLastAttempt(user) ? { ...burnedOtp } : { otpAttempts: user.otpAttempts + 1 };
 
 const OTP_ERROR_MESSAGES: Record<Exclude<OtpCheck, 'ok'>, string> = {
-  invalid: 'Invalid OTP or email',
+  invalid: 'That code is not correct. Check your email and try again.',
   expired: 'This code has expired. Please request a new one.',
   locked: 'Too many incorrect attempts. Please request a new code.',
 };

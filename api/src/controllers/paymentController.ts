@@ -133,8 +133,18 @@ const finalizePaidAccess = async (
     const payment = await tx.subscriptionPayment.findUnique({ where: { id: paymentId } });
     if (!payment?.userId) return;
 
+    // Bought early: the new time starts when the time already paid for ends, so none is lost.
+    const running = payment.currentPeriodEnd ? null : await tx.userLicense.findFirst({
+      where: {
+        userId: payment.userId,
+        expiresAt: { gt: new Date() },
+        OR: [{ paymentId: null }, { paymentId: { not: payment.id } }],
+      },
+      orderBy: { expiresAt: 'desc' },
+      select: { expiresAt: true },
+    });
     const expiresAt = payment.currentPeriodEnd
-      || addMonths(new Date(), payment.durationMonths || 1);
+      || addMonths(running?.expiresAt ?? new Date(), payment.durationMonths || 1);
 
     await tx.subscriptionPayment.update({
       where: { id: payment.id },
@@ -234,6 +244,85 @@ const finalizeTrialAccess = async (
   });
 };
 
+type EarlierCheckout =
+  | { status: 'none' | 'paid' | 'trialing' | 'processing' }
+  | { status: 'reuse'; clientSecret: string | null; paymentIntentId: string; paymentId: string; customerId: string | null };
+
+// Stripe states in which the customer can still pay an intent.
+const PAYABLE_INTENT_STATES = new Set<string>(['requires_payment_method', 'requires_confirmation', 'requires_action']);
+
+/**
+ * Looks at this user's card checkouts that were started but never confirmed by the app. One
+ * that was paid after all is granted; an unpaid one for the same plan and price is reused;
+ * any other unpaid one is cancelled, so only one checkout can ever be paid.
+ */
+const settleEarlierCheckouts = async (
+  stripe: Stripe,
+  userId: string,
+  pricingPlanId: string,
+  amountCents: number,
+  couponCode: string | undefined,
+): Promise<EarlierCheckout> => {
+  // A running card trial is charged by itself when it ends; buying now would bill twice.
+  const trial = await prisma.subscriptionPayment.findFirst({
+    where: { userId, status: 'TRIALING', currentPeriodEnd: { gt: new Date() } },
+    select: { id: true },
+  });
+  if (trial) return { status: 'trialing' };
+
+  const open = await prisma.subscriptionPayment.findMany({
+    where: {
+      userId,
+      status: 'PENDING',
+      stripePaymentIntentId: { not: null },
+      createdAt: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+  });
+
+  let result: EarlierCheckout = { status: 'none' };
+  for (const payment of open) {
+    const intent = await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId!);
+    if (intent.status === 'succeeded') {
+      await finalizePaidAccess(stripe, payment.id, intent);
+      result = { status: 'paid' };
+    } else if (intent.status === 'processing') {
+      if (result.status !== 'paid') result = { status: 'processing' };
+    } else if (
+      result.status === 'none'
+      && PAYABLE_INTENT_STATES.has(intent.status)
+      && payment.pricingPlanId === pricingPlanId
+      && intent.amount === amountCents
+      && (intent.metadata?.couponCode || undefined) === couponCode
+      // Older intents also saved the card for later charges; those are replaced.
+      && !intent.setup_future_usage
+    ) {
+      result = {
+        status: 'reuse',
+        clientSecret: intent.client_secret,
+        paymentIntentId: intent.id,
+        paymentId: payment.id,
+        customerId: payment.stripeCustomerId,
+      };
+    } else {
+      if (PAYABLE_INTENT_STATES.has(intent.status)) {
+        try {
+          await stripe.paymentIntents.cancel(intent.id);
+        } catch {
+          // Paid or cancelled in the meantime: look again rather than risk a second charge.
+          return settleEarlierCheckouts(stripe, userId, pricingPlanId, amountCents, couponCode);
+        }
+      }
+      await prisma.subscriptionPayment.updateMany({
+        where: { id: payment.id, status: 'PENDING' },
+        data: { status: 'FAILED' },
+      });
+    }
+  }
+  return result;
+};
+
 /**
  * Create a Stripe Payment Intent
  */
@@ -306,6 +395,28 @@ export const createSubscription = async (req: Request, res: Response) => {
       });
     }
 
+    // Checked before anything is created at Stripe, so a retry never charges twice.
+    const earlier = await settleEarlierCheckouts(stripe, userId, plan.id, Math.round(price * 100), couponCode);
+    if (earlier.status === 'paid' || earlier.status === 'trialing') {
+      return res.status(409).json({ success: false, code: 'ALREADY_PAID', message: 'Your earlier payment went through and your plan is active. You were not charged again.' });
+    }
+    if (earlier.status === 'processing') {
+      return res.status(409).json({ success: false, code: 'PAYMENT_PROCESSING', message: 'Your earlier payment is still being processed. Please check again in a few minutes.' });
+    }
+    if (earlier.status === 'reuse') {
+      return res.status(200).json({
+        success: true,
+        data: {
+          intentType: 'payment',
+          clientSecret: earlier.clientSecret,
+          paymentIntentId: earlier.paymentIntentId,
+          subscriptionId: earlier.paymentId,
+          customerId: earlier.customerId,
+        },
+        message: 'Payment created successfully',
+      });
+    }
+
     const customerId = await getOrCreateStripeCustomer(stripe, userId);
     const metadata = {
       userId,
@@ -368,8 +479,8 @@ export const createSubscription = async (req: Request, res: Response) => {
       amount: Math.round(price * 100),
       currency: 'usd',
       customer: customerId,
-      setup_future_usage: 'off_session',
-      // Card only: renewals charge the saved method off-session, which wallets like Cash App Pay don't reliably support.
+      // One-time pass: the card is not kept for later charges (setup_future_usage made Stripe
+      // tell the customer it was).
       payment_method_types: ['card'],
       metadata,
     });

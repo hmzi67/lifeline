@@ -9,6 +9,7 @@ import { JOIN_STATUS } from '../services/challengeJoin.js';
 import { menuDayFor } from '../utils/planDays.js';
 import { inMealTimeOrder } from '../utils/mealOrder.js';
 import { rowKcal } from '../utils/exerciseCalories.js';
+import { currentPlanDayRows } from '../utils/exercisePlanDays.js';
 
 /** The user's weight in kg from onboarding, for calories burned; undefined uses the default. */
 const userWeightKg = async (userId: string): Promise<number | undefined> => {
@@ -823,15 +824,22 @@ export const getProgressSummary = async (req: Request, res: Response) => {
     // --- Challenge completion (each user completes a challenge for themselves) ---
     const completedChallenges = userChallenges.filter((uc: { completedAt: Date | null }) => uc.completedAt).length;
 
-    // --- Today's workout: the active plan's current week, today's weekday ---
-    const weekdayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][todaySummaryStart.getUTCDay()];
-    const currentWeek = activeExercisePlan?.plan.exercisePlanWeeks.find(
-      (week) => week.weekNumber === activeExercisePlan.currentWeek,
-    );
+    // --- Today's workout: the plan day the plan screen offers (days are done one after another,
+    // whatever the weekday). It said "Rest day" while the plan had a workout waiting. ---
     const summaryWeightKg = await userWeightKg(userId);
-    const todaysSchedule = (currentWeek?.exercisePlanSchedule ?? []).filter(
-      (item) => item.dayOfWeek.toLowerCase() === weekdayName.toLowerCase(),
-    );
+    const finishedRows = activeExercisePlan
+      ? await prisma.userExerciseProgress.findMany({
+          where: {
+            userId,
+            completed: true,
+            ...(activeExercisePlan.startedAt ? { completedAt: { gte: activeExercisePlan.startedAt } } : {}),
+          },
+          select: { exerciseScheduleId: true },
+        })
+      : [];
+    const todaysSchedule = activeExercisePlan
+      ? currentPlanDayRows(activeExercisePlan.plan.exercisePlanWeeks, new Set(finishedRows.map((row) => row.exerciseScheduleId)))
+      : [];
     const todayWorkout = activeExercisePlan
       ? {
           planName: activeExercisePlan.plan.name,

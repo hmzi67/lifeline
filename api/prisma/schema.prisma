@@ -41,7 +41,8 @@ model User {
   isEmailVerified          Boolean   @default(false) @map("is_email_verified")
   subject                  String?   @unique @db.VarChar(255)
   password                 String?   @db.VarChar(255)
-  otp                      String?   @db.VarChar(20)
+  /// Keyed hash of the one-time code (services/otpService), never the code itself.
+  otp                      String?   @db.VarChar(64)
   otpPurpose               String?   @map("otp_purpose") @db.VarChar(20)
   otpExpiresAt             DateTime? @map("otp_expires_at")
   otpAttempts              Int       @default(0) @map("otp_attempts")

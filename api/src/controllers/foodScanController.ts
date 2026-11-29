@@ -175,7 +175,8 @@ export const scanFood = async (req: Request, res: Response) => {
   }
 
   if (!process.env.GROQ_API_KEY) {
-    return sendFoodScanError(res, 401, 'auth', 'Food scanner is not configured.');
+    console.error('Food scan: GROQ_API_KEY is not set');
+    return sendFoodScanError(res, 503, 'server', 'The food scanner is unavailable right now. Please try again later.');
   }
 
   const controller = new AbortController();
@@ -222,7 +223,8 @@ export const scanFood = async (req: Request, res: Response) => {
 
     if (!groqResponse.ok) {
       if (groqResponse.status === 401 || groqResponse.status === 403) {
-        return sendFoodScanError(res, 401, 'auth', 'Food scanner authentication failed.');
+        console.error(`Food scan: the AI service refused our key (${groqResponse.status})`);
+        return sendFoodScanError(res, 503, 'server', 'The food scanner is unavailable right now. Please try again later.');
       }
 
       if (groqResponse.status === 429) {

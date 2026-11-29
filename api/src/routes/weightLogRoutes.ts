@@ -1,5 +1,6 @@
 import { Request, Response, Router } from 'express';
 import { prisma } from '../config/database.js';
+import { MAX_WEIGHT_KG, MIN_WEIGHT_KG } from '../controllers/questionnaireController.js';
 import authenticate from '../middleware/authenticate.js';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { validateBody } from '../middleware/validateRequest.js';
@@ -43,8 +44,8 @@ router.post('/', validateBody(weightLogBody), async (req: Request, res: Response
   if (!day || Number.isNaN(day.getTime()) || day.getTime() > Date.now() + 86400000 || day.getTime() < Date.now() - 8 * 86400000) {
     return res.status(400).json({ success: false, message: 'date must be a day in the past week (YYYY-MM-DD)' });
   }
-  if (typeof weight !== 'number' || !Number.isFinite(weight) || weight <= 0 || weight > 700) {
-    return res.status(400).json({ success: false, message: 'weight must be a positive number of kg' });
+  if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < MIN_WEIGHT_KG || weight > MAX_WEIGHT_KG) {
+    return res.status(400).json({ success: false, message: `Weight must be between ${MIN_WEIGHT_KG} and ${MAX_WEIGHT_KG} kg` });
   }
 
   try {

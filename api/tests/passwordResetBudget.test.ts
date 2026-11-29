@@ -13,7 +13,8 @@ const matches = (where: Record<string, any>) =>
   });
 const apply = (data: Record<string, any>) => {
   for (const [key, value] of Object.entries(data)) {
-    row[key] = value && typeof value === 'object' && 'increment' in value ? row[key] + value.increment : value;
+    const op = value && typeof value === 'object' ? value : {};
+    row[key] = 'increment' in op ? row[key] + op.increment : 'decrement' in op ? row[key] - op.decrement : value;
   }
 };
 
@@ -40,7 +41,7 @@ jest.mock('../src/services/emailService', () => ({
   sendEmailVerificationEmail: jest.fn(),
 }));
 
-const { requestPasswordReset, resetPassword } =
+const { requestPasswordReset, resetPassword, verifyResetCode } =
   require('../src/controllers/authController') as typeof import('../src/controllers/authController');
 const { RESET_COOLDOWN_MS, RESET_DAILY_FAILURES, RESET_DAILY_SENDS, RESET_WINDOW_MS } =
   require('../src/services/passwordResetBudget') as typeof import('../src/services/passwordResetBudget');
@@ -63,7 +64,14 @@ const guess = async (otp: string) => {
   await resetPassword({ body: { email: 'eve@example.test', otp, newPassword: 'NewPass1234!' } } as any, res);
   return res;
 };
-const wrongCode = () => (row.otp === '000000' ? '111111' : '000000');
+// Only a hash is stored, so the code is read from the email that was "sent".
+const sentCode = (): string => mockSendReset.mock.calls[mockSendReset.mock.calls.length - 1][2];
+const check = async (otp: string) => {
+  const res = createResponse();
+  await verifyResetCode({ body: { email: 'eve@example.test', otp } } as any, res);
+  return res;
+};
+const wrongCode = () => '000000'; // codes start at 100000
 
 let clock = new Date('2026-11-10T08:00:00Z').getTime();
 const advance = (ms: number) => { clock += ms; jest.setSystemTime(clock); };
@@ -112,6 +120,24 @@ describe('sending reset codes', () => {
   });
 });
 
+describe('checking a code before choosing a new password', () => {
+  it('accepts the right code without using it up or spending a guess', async () => {
+    await request();
+    expect((await check(sentCode())).statusCode).toBe(200);
+    expect(row.otpAttempts).toBe(0);
+    expect(row.passwordResetFailedCount).toBe(0);
+    expect((await guess(sentCode())).statusCode).toBe(200);
+  }, 30000);
+
+  it('counts wrong codes against the same budget as resetting', async () => {
+    await request();
+    for (let i = 0; i < MAX_OTP_ATTEMPTS; i++) expect((await check(wrongCode())).statusCode).toBe(400);
+    expect(row.otp).toBeNull();
+    expect((await check(sentCode())).statusCode).toBe(400);
+    expect(row.passwordResetFailedCount).toBe(MAX_OTP_ATTEMPTS);
+  });
+});
+
 describe('guessing reset codes', () => {
   it('keeps counting wrong guesses across reissued codes', async () => {
     const statuses: number[] = [];
@@ -135,7 +161,7 @@ describe('guessing reset codes', () => {
   it('refuses guesses past the budget even with a live code', async () => {
     await request();
     row.passwordResetFailedCount = RESET_DAILY_FAILURES;
-    const res = await guess(row.otp);
+    const res = await guess(sentCode());
     expect(res.statusCode).toBe(429);
     expect(row.password).toBe('old');
     expect(row.otp).toBeNull();
@@ -153,7 +179,7 @@ describe('guessing reset codes', () => {
   it('refills the budget after a successful reset', async () => {
     await request();
     await guess(wrongCode());
-    const res = await guess(row.otp);
+    const res = await guess(sentCode());
     expect(res.statusCode).toBe(200);
     expect(row.passwordResetFailedCount).toBe(0);
     expect(row.passwordResetSentCount).toBe(0);

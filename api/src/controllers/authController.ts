@@ -140,7 +140,7 @@ export const signup = async (req: Request, res: Response) => {
 
     // Generate OTP for email verification
     const verification = issueOtp('verify_email');
-    const { otp } = verification;
+    const otp = verification.code;
 
     const signupSelect = {
       id: true,
@@ -163,7 +163,7 @@ export const signup = async (req: Request, res: Response) => {
             username: finalUsername,
             displayName,
             password: hashedPassword,
-            ...verification,
+            ...verification.columns,
           },
           select: signupSelect,
         }),
@@ -174,7 +174,7 @@ export const signup = async (req: Request, res: Response) => {
           displayName,
           email,
           password: hashedPassword,
-          ...verification,
+          ...verification.columns,
           status: 'pending', // Set status as pending until email verification
           isEmailVerified: false,
         },
@@ -287,12 +287,12 @@ export const resendVerificationEmail = async (req: Request, res: Response) => {
 
     // Generate new OTP
     const verification = issueOtp('verify_email');
-    const { otp } = verification;
+    const otp = verification.code;
 
     // Update user with new OTP
     await prisma.user.update({
       where: { id: user.id },
-      data: verification,
+      data: verification.columns,
     });
 
     // Send email with new OTP
@@ -375,7 +375,7 @@ export const verify = async (req: Request, res: Response) => {
     if (!user) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid OTP or email',
+        message: otpErrorMessage('invalid'),
       });
     }
 
@@ -908,12 +908,12 @@ export const requestPasswordReset = async (req: Request, res: Response) => {
 
     // Generate OTP for password reset
     const reset = issueOtp('reset_password');
-    const resetOTP = reset.otp;
+    const resetOTP = reset.code;
 
     // Conditional on the last-sent time read above, so two requests at once send one code.
     const { count: claimed } = await prisma.user.updateMany({
       where: { id: user.id, passwordResetLastSentAt: user.passwordResetLastSentAt },
-      data: { ...reset, ...budget },
+      data: { ...reset.columns, ...budget },
     });
     if (!claimed) return genericReply();
 
@@ -950,42 +950,26 @@ export const requestPasswordReset = async (req: Request, res: Response) => {
   }
 };
 
-// Reset password with OTP
-export const resetPassword = async (req: Request, res: Response) => {
-  try {
-    const { email, otp, newPassword } = req.body;
-
-    if (!email || !otp || !newPassword) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email, OTP, and new password are required',
-      });
-    }
-
-    const passwordProblem = passwordLengthProblem(newPassword);
-    if (passwordProblem) {
-      return res.status(400).json({
-        success: false,
-        message: passwordProblem,
-      });
-    }
-
+/**
+ * Checks a reset code, spending one guess of its budget. Sends the refusal and returns null
+ * unless the code is right.
+ */
+const claimResetCode = async (email: unknown, otp: unknown, res: Response) => {
     // Same normalisation as requestPasswordReset, which issued the code.
     const user = await prisma.user.findFirst({ where: { email: String(email).trim().toLowerCase() } });
 
     if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid email or OTP',
-      });
+      res.status(400).json({ success: false, message: otpErrorMessage('invalid') });
+      return null;
     }
 
     const result = checkOtp(user, otp, 'reset_password');
     if (result === 'expired' || result === 'locked' || !user.otp || user.otpPurpose !== 'reset_password') {
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: otpErrorMessage(result === 'ok' ? 'invalid' : result),
       });
+      return null;
     }
 
     // Claim one guess before comparing (it is refunded by clearing on success), so
@@ -1010,11 +994,12 @@ export const resetPassword = async (req: Request, res: Response) => {
     });
     if (!claimed) {
       await prisma.user.updateMany({ where: { id: user.id, otp: user.otp }, data: clearedOtp });
-      return res.status(429).json({
+      res.status(429).json({
         success: false,
         message: 'Too many incorrect codes. Please try again later.',
         code: 'OTP_ATTEMPTS_EXCEEDED',
       });
+      return null;
     }
 
     if (result !== 'ok') {
@@ -1023,11 +1008,58 @@ export const resetPassword = async (req: Request, res: Response) => {
         where: { id: user.id, otp: user.otp, otpAttempts: { gte: MAX_OTP_ATTEMPTS } },
         data: burnedOtp,
       });
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: otpErrorMessage(burned ? 'locked' : result),
       });
+      return null;
     }
+    return user;
+};
+
+/** "Verify code" step: says whether the code is right before asking for a new password. */
+export const verifyResetCode = async (req: Request, res: Response) => {
+  try {
+    const { email, otp } = req.body;
+    if (!email || !otp) {
+      return res.status(400).json({ success: false, message: 'Email and code are required' });
+    }
+    const user = await claimResetCode(email, otp, res);
+    if (!user) return;
+    // Right: give the guess back, so checking first costs nothing.
+    await prisma.user.updateMany({
+      where: { id: user.id, otp: user.otp },
+      data: { otpAttempts: { decrement: 1 }, passwordResetFailedCount: { decrement: 1 } },
+    });
+    return res.status(200).json({ success: true, message: 'Code accepted' });
+  } catch (error) {
+    console.error('Reset code check error:', error);
+    return res.status(500).json({ success: false, message: 'Internal server error' });
+  }
+};
+
+// Reset password with OTP
+export const resetPassword = async (req: Request, res: Response) => {
+  try {
+    const { email, otp, newPassword } = req.body;
+
+    if (!email || !otp || !newPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email, OTP, and new password are required',
+      });
+    }
+
+    const passwordProblem = passwordLengthProblem(newPassword);
+    if (passwordProblem) {
+      return res.status(400).json({
+        success: false,
+        message: passwordProblem,
+      });
+    }
+
+    const user = await claimResetCode(email, otp, res);
+    if (!user) return;
 
     // Hash new password
     const saltRounds = 12;

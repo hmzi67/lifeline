@@ -22,6 +22,7 @@ import { PrismaSessionStore } from '@quixo3/prisma-session-store';
 import { handleStripeWebhook } from './controllers/paymentController.js';
 import { serveUploads } from './middleware/upload.js';
 import hideInternalErrors from './middleware/hideInternalErrors.js';
+import trackingAccess from './middleware/trackingAccess.js';
 import appSetttingsRoutes from './routes/appSettingRoutes.js';
 import blogsRoutes from './routes/blogRoutes.js';
 import challengeExerciseRouter from './routes/challengeExerciseRoutes.js';
@@ -146,6 +147,9 @@ app.get('/api/health', healthCheck);
 
 // route for authentication
 app.use('/api/auth/', authRoute);
+
+// Read-only tracking once the free week has ended without VIP
+app.use('/api', trackingAccess);
 
 // Admin dashboard route
 app.use('/api/admin/dashboard', adminDashboardRoutes);

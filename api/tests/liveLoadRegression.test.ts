@@ -105,6 +105,7 @@ describe('Live-load report regression: real app over HTTP, synthetic database', 
     expect(await response.text()).not.toContain('fixture-b');
   });
   it('rejects creating a routine linked to another user medication', async () => {
+    mockPrisma.userLicense.findFirst.mockResolvedValue({ id: 'licence-a', status: 'active', expiresAt: new Date(Date.now() + 86_400_000) });
     mockPrisma.medication.findUnique.mockResolvedValueOnce({ userId: 'fixture-b' });
     const response = await call('/api/user-daily-routines', 'fixture-a', {
       method: 'POST', body: JSON.stringify({ medicationId: 'foreign-medication' }),

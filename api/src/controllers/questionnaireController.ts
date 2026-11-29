@@ -33,6 +33,28 @@ const dateOfBirthSchema = z
     return age >= MIN_AGE && age <= MAX_AGE;
   }, { message: `Age must be between ${MIN_AGE} and ${MAX_AGE} years` });
 
+/** Same limits as the app's Edit Profile. */
+export const MIN_WEIGHT_KG = 20;
+export const MAX_WEIGHT_KG = 500;
+const WEIGHT_MESSAGE = `Weight must be between ${MIN_WEIGHT_KG} and ${MAX_WEIGHT_KG} kg`;
+const weightKgSchema = z.number().min(MIN_WEIGHT_KG, WEIGHT_MESSAGE).max(MAX_WEIGHT_KG, WEIGHT_MESSAGE).optional();
+
+export const HEALTHY_BMI = 18.5;
+/**
+ * Why a goal weight is unsafe, or null. A goal below a healthy BMI is refused unless it keeps or
+ * raises the current weight (someone underweight may gain in steps, never lose).
+ */
+export const goalWeightProblem = (goalKg?: number | null, heightCm?: number | null, weightKg?: number | null): string | null => {
+  if (!goalKg || !heightCm || heightCm < 50 || heightCm > 300) return null;
+  const minimum = Math.ceil(HEALTHY_BMI * (heightCm / 100) ** 2);
+  if (goalKg >= minimum) return null;
+  // Rounded to whole kg/lbs by the app's ruler.
+  if (weightKg && goalKg >= weightKg - 0.5 && weightKg < minimum) return null;
+  return `That goal is below a healthy weight for your height. Please choose at least ${minimum} kg.`;
+};
+
+class UnsafeGoalError extends Error {}
+
 const questionnaireSchema = z.object({
   gender: z.string().max(10).optional(), // Changed from enum to string to match VarChar(10)
   goal: z.string().optional(), // Removed max length as it's Text in DB
@@ -46,9 +68,9 @@ const questionnaireSchema = z.object({
   dateOfBirth: dateOfBirthSchema,
   height: z.number().positive().optional(), // Float in DB
   heightUnit: z.string().max(10).optional(), // Changed from enum to string to match VarChar(10)
-  weight: z.number().positive().optional(), // Float in DB
+  weight: weightKgSchema, // Float in DB
   weightUnit: z.string().max(10).optional(), // Changed from enum to string to match VarChar(10)
-  goalWeight: z.number().positive().optional(), // Float in DB
+  goalWeight: weightKgSchema, // Float in DB
   motivationFor: z.string().optional(), // Removed max length as it's Text in DB
 });
 
@@ -70,15 +92,15 @@ const fieldSchemas = {
     heightUnit: z.string().max(10).optional(),
   }),
   weightData: z.object({
-    weight: z.number().positive().optional(),
+    weight: weightKgSchema,
     weightUnit: z.string().max(10).optional(),
   }),
   // Keep individual schemas for backward compatibility if needed
   height: z.object({ height: z.number().positive().optional() }),
   heightUnit: z.object({ heightUnit: z.string().max(10).optional() }),
-  weight: z.object({ weight: z.number().positive().optional() }),
+  weight: z.object({ weight: weightKgSchema }),
   weightUnit: z.object({ weightUnit: z.string().max(10).optional() }),
-  goalWeight: z.object({ goalWeight: z.number().positive().optional() }),
+  goalWeight: z.object({ goalWeight: weightKgSchema }),
   motivationFor: z.object({ motivationFor: z.string().optional() }),
 };
 
@@ -104,6 +126,9 @@ const handleError = (res: Response, error: any, operation: string) => {
         message: err.message,
       })),
     });
+  }
+  if (error instanceof UnsafeGoalError) {
+    return res.status(400).json({ success: false, code: 'UNSAFE_GOAL_WEIGHT', message: error.message });
   }
   console.error(`${operation} error:`, error);
   return res.status(500).json({ success: false, message: 'Internal server error' });
@@ -131,6 +156,11 @@ const upsertQuestionnaire = async (userId: string, data: any) => {
   };
 
   const existing = await prisma.questionnaire.findFirst({ where: { userId } });
+
+  if (typeof data.goalWeight === 'number') {
+    const problem = goalWeightProblem(data.goalWeight, data.height ?? existing?.height, data.weight ?? existing?.weight);
+    if (problem) throw new UnsafeGoalError(problem);
+  }
 
   const saved = existing
     ? await prisma.questionnaire.update({ where: { id: existing.id }, data: processedData })
