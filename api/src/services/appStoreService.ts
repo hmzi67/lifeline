@@ -262,7 +262,12 @@ const fetchLatestSnapshot = async (
       transaction,
     };
   } catch (error) {
-    console.error('App Store Server API status lookup failed:', error);
+    // Apple answers 401 with no details when it does not accept the key.
+    if ((error as { httpStatusCode?: number })?.httpStatusCode === 401) {
+      console.error('App Store Server API refused the key: check APPLE_IAP_KEY_ID, APPLE_IAP_ISSUER_ID and the .p8 file in App Store Connect');
+    } else {
+      console.error('App Store Server API status lookup failed:', error);
+    }
     return null;
   }
 };

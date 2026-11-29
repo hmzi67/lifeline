@@ -167,6 +167,26 @@ describe('Stripe webhook entitlement provisioning', () => {
     });
   });
 
+  it('does not undo a completed payment when an earlier decline is delivered late', async () => {
+    mockStripe.webhooks.constructEvent.mockReturnValue({
+      id: 'evt_late_decline',
+      type: 'payment_intent.payment_failed',
+      data: { object: { id: 'pi_one', metadata: {} } },
+    });
+    const response = createResponse();
+
+    await handleStripeWebhook(
+      { headers: { 'stripe-signature': 'signature' }, body: Buffer.from('event') } as any,
+      response,
+    );
+
+    expect(mockPrisma.subscriptionPayment.updateMany).toHaveBeenCalledWith({
+      where: { stripePaymentIntentId: 'pi_one', status: { not: 'COMPLETED' } },
+      data: { status: 'FAILED' },
+    });
+    expect(response.json).toHaveBeenCalledWith({ received: true });
+  });
+
   describe('duplicate delivery', () => {
     const deliver = async () => {
       const response = createResponse();

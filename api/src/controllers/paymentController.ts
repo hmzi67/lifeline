@@ -800,9 +800,10 @@ export const handleStripeWebhook = async (req: Request, res: Response) => {
         const failedPayment = event.data.object as Stripe.PaymentIntent;
         console.log('PaymentIntent failed:', failedPayment.id);
         if (await handleChallengePaymentIntent(failedPayment)) break;
+        // Events can arrive late or out of order: a decline before a successful retry must not undo the payment.
         await prisma.subscriptionPayment.updateMany({
-          where: { stripePaymentIntentId: failedPayment.id } as any,
-          data: { status: 'FAILED' } as any,
+          where: { stripePaymentIntentId: failedPayment.id, status: { not: 'COMPLETED' } },
+          data: { status: 'FAILED' },
         });
         break;
       }
