@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
+import { dietPlanProblemLines } from '../../utils/dietPlanProblems.js';
 import {
   BATCH_STATUS,
   DIET_GOALS,
@@ -140,6 +141,13 @@ const draftPlanIds = async (tx: Prisma.TransactionClient, batchId: string, kind:
   return rows.map((row) => row.id);
 };
 
+/** A plan can't go live while its days don't match its calories or meals lack macros. */
+export class PublishProblemError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`Not published. ${problems.join(' ')}`);
+  }
+}
+
 /**
  * Makes the batch's draft plans visible in the app. For exercise plans, the draft exercises
  * they use are published too, or the plan would point at hidden exercises.
@@ -150,6 +158,8 @@ export const publishBatch = async (batchId: string, kind: string, planIds?: stri
     if (!ids.length) return { plans: 0, exercises: 0 };
 
     if (kind === 'diet') {
+      const problems = await dietPlanProblemLines(ids, tx);
+      if (problems.length) throw new PublishProblemError(problems);
       await tx.dietPlan.updateMany({ where: { id: { in: ids } }, data: { status: CONTENT_STATUS.published } });
       return { plans: ids.length, exercises: 0 };
     }

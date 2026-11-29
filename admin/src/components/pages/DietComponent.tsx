@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import api from '@/lib/axios';
 import { parseRecipe, UNITS } from '@/lib/recipe';
+import { planProblems } from '@/lib/planProblems';
 import { uploadFile } from '@/services/crudService';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -528,6 +529,19 @@ const DietComponent: React.FC = () => {
             showToast(lateDaysMessage, 'error');
             setActiveTab('meals');
             return;
+        }
+
+        // A saved plan is live: refuse a new one that doesn't add up; an existing one may be fixed step by step.
+        const problems = planProblems(planInfo, filledDays.map((day) => ({ day, meals: mealsByDay[day] })));
+        if (problems.length) {
+            const message = problems.join(' ');
+            if (!editingPlan) {
+                setSaveError(message);
+                showToast(message, 'error');
+                setActiveTab('meals');
+                return;
+            }
+            if (!window.confirm(`${message}\n\nSave anyway?`)) return;
         }
 
         setSaving(true);
@@ -1525,7 +1539,7 @@ const DietComponent: React.FC = () => {
                                                             <ImageIcon className="w-5 h-5 text-gray-300" />
                                                         </div>
                                                     )}
-                                                    <span className="text-sm font-semibold text-gray-900">{plan.name}{(plan as { status?: string }).status === 'draft' && <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold align-middle" title="Made by the AI generator; publish it from AI Generator">DRAFT</span>}</span>
+                                                    <span className="text-sm font-semibold text-gray-900">{plan.name}{(plan as { status?: string }).status === 'draft' && <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold align-middle" title="Made by the AI generator; publish it from AI Generator">DRAFT</span>}{!!(plan as { problems?: string[] }).problems?.length && <span className="ml-2 px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-semibold align-middle" title={(plan as { problems?: string[] }).problems!.join(' ')}>NEEDS FIXING</span>}</span>
                                                 </div>
                                             </td>
                                             <td className="px-5 py-4 whitespace-nowrap">

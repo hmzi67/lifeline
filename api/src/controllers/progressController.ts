@@ -7,6 +7,7 @@ import { DEFAULT_WATER_GOAL_UNIT, getDefaultWaterGoalAmount } from '../utils/wat
 import { config } from '../config/index.js';
 import { JOIN_STATUS } from '../services/challengeJoin.js';
 import { dayKeyOf, menuDayFor, openPlanDay, planLengthDays } from '../utils/planDays.js';
+import { dailyCalorieTarget } from '../utils/calorieTarget.js';
 import { inMealTimeOrder } from '../utils/mealOrder.js';
 import { rowKcal } from '../utils/exerciseCalories.js';
 import { planDayOn } from '../utils/exercisePlanDays.js';
@@ -122,6 +123,14 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
       fat: round1(sum(withMacros.map((log) => log.fat))),
     };
 
+    // What this person needs a day, from their answers.
+    const personalCalories = dailyCalorieTarget(
+      await prisma.questionnaire.findFirst({
+        where: { userId },
+        select: { goal: true, gender: true, dateOfBirth: true, height: true, heightUnit: true, weight: true, weightUnit: true, typicalDayType: true },
+      }),
+    );
+
     // Get user's active diet plan
     const activeDietPlan = await prisma.userActiveDietPlan.findFirst({
       where: { userId, endedAt: null },
@@ -152,6 +161,8 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
           cheatMealCalories,
           macros,
           planCalorieTarget: 0,
+          personalCalories,
+          calorieLimit: personalCalories ?? 0,
           loggedMealIds,
           dailyBreakdown: [],
           activePlan: null,
@@ -239,6 +250,9 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
         cheatMealCalories,
         macros,
         planCalorieTarget,
+        personalCalories,
+        // The day's limit shown in the app: the plan's calories, or the personal target without a plan.
+        calorieLimit: planCalorieTarget || personalCalories || 0,
         currentDay: planDay,
         mealBreakdown,
         loggedMealIds,

@@ -112,13 +112,24 @@ describe('publishing', () => {
   });
 
   it('only publishes the plans the admin picked', async () => {
-    mockTx.dietPlan.findMany.mockResolvedValue([{ id: 'd1' }]);
+    const meal = { calories: 1500, protein: 1, carbs: 1, fats: 1 };
+    const plan = { id: 'd1', name: 'Light', calories: 1500, caloriesMin: null, caloriesMax: null, dietPlanDays: [{ dayNumber: 1, dietPlanMeals: [meal] }] };
+    mockTx.dietPlan.findMany.mockResolvedValue([plan]);
 
     expect(await publishBatch('batch-1', 'diet', ['d1'])).toEqual({ plans: 1, exercises: 0 });
     expect(mockTx.dietPlan.findMany).toHaveBeenCalledWith({
       where: { aiBatchId: 'batch-1', status: 'draft', id: { in: ['d1'] } },
       select: { id: true },
     });
+  });
+
+  it("refuses a diet plan whose days don't match its calories", async () => {
+    const meal = { calories: 2000, protein: 1, carbs: 1, fats: 1 };
+    mockTx.dietPlan.findMany.mockResolvedValue([{ id: 'd1', name: 'Light', calories: 1500, caloriesMin: null, caloriesMax: null, dietPlanDays: [{ dayNumber: 1, dietPlanMeals: [meal] }] }]);
+    mockTx.dietPlan.updateMany.mockClear();
+
+    await expect(publishBatch('batch-1', 'diet')).rejects.toThrow(/"Light": The meals add up to 2000 kcal/);
+    expect(mockTx.dietPlan.updateMany).not.toHaveBeenCalled();
   });
 });
 

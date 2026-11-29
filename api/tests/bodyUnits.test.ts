@@ -2,7 +2,7 @@ export {};
 
 jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(() => ({})) }));
 
-const { toKg, toMeters } = require('../src/controllers/dietPlanController') as typeof import('../src/controllers/dietPlanController');
+const { toKg, toMeters } = require('../src/utils/bodyUnits') as typeof import('../src/utils/bodyUnits');
 
 describe('body measurements for diet personalisation', () => {
   it('reads app-saved values as kg and cm whatever unit the user picked', () => {

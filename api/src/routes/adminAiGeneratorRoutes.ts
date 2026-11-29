@@ -12,6 +12,7 @@ import {
   hasOpenJobs,
   jobCounts,
   publishBatch,
+  PublishProblemError,
   retryJob,
   reviseJob,
   RetryJobError,
@@ -323,7 +324,12 @@ router.post('/batches/:id/publish', async (req: Request<{ id: string }>, res: Re
     res.status(404).json({ success: false, message: 'Batch not found' });
     return;
   }
-  res.json({ success: true, data: await publishBatch(batch.id, batch.kind, parsed.data.planIds) });
+  try {
+    res.json({ success: true, data: await publishBatch(batch.id, batch.kind, parsed.data.planIds) });
+  } catch (error) {
+    if (!(error instanceof PublishProblemError)) throw error;
+    res.status(409).json({ success: false, message: error.message });
+  }
 });
 
 // POST /api/admin/ai-generator/batches/:id/discard - Delete all (or the picked) draft plans

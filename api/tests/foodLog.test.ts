@@ -3,6 +3,7 @@ export {};
 const mockPrisma: any = {
   foodLog: { findMany: jest.fn(), create: jest.fn(), deleteMany: jest.fn() },
   dietMealLog: { findMany: jest.fn() },
+  questionnaire: { findFirst: jest.fn().mockResolvedValue(null) },
   cheatDay: { findMany: jest.fn().mockResolvedValue([]) },
   userActiveDietPlan: { findFirst: jest.fn() },
 };

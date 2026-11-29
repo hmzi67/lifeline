@@ -3,7 +3,10 @@ import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { config } from '../config/index.js';
-import { canSee, listedDietPlans } from '../utils/contentStatus.js';
+import { canSee, isAdminViewer, listedDietPlans } from '../utils/contentStatus.js';
+import { toKg, toMeters } from '../utils/bodyUnits.js';
+import { dailyCalorieTarget } from '../utils/calorieTarget.js';
+import { dietPlanProblems } from '../utils/dietPlanProblems.js';
 import { GOAL_NAME_WORDS, PLAN_GOALS, parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
 import { parsePlanGender, planSuitsGender, userGenderKey } from '../utils/planGender.js';
 
@@ -142,37 +145,6 @@ const parseUserIdFromToken = (authorizationHeader?: string): string | null => {
   }
 };
 
-// The app stores weight in kg and height in cm, with the unit field holding the user's
-// display choice ("154lbs", "5.8ft"). A unit that starts with a number is that display
-// form, so the stored value is already kg/cm. Bare units ("lbs") describe the value itself.
-const isDisplayForm = (unit: string | null | undefined) => /^\s*\d/.test(unit ?? '');
-
-export const toKg = (weight: number | null | undefined, unit: string | null | undefined): number | null => {
-  if (!weight || weight <= 0) return null;
-  if (isDisplayForm(unit)) return weight;
-
-  const normalizedUnit = normalizeText(unit);
-  if (normalizedUnit === 'kg' || normalizedUnit === 'kgs' || normalizedUnit === '') return weight;
-  if (normalizedUnit === 'lb' || normalizedUnit === 'lbs' || normalizedUnit === 'pound' || normalizedUnit === 'pounds') {
-    return weight * 0.45359237;
-  }
-
-  return null;
-};
-
-export const toMeters = (height: number | null | undefined, unit: string | null | undefined): number | null => {
-  if (!height || height <= 0) return null;
-  if (isDisplayForm(unit)) return height / 100;
-
-  const normalizedUnit = normalizeText(unit);
-  if (normalizedUnit === 'cm' || normalizedUnit === '') return height / 100;
-  if (normalizedUnit === 'm' || normalizedUnit === 'meter' || normalizedUnit === 'meters') return height;
-  if (normalizedUnit === 'in' || normalizedUnit === 'inch' || normalizedUnit === 'inches') return height * 0.0254;
-  if (normalizedUnit === 'ft' || normalizedUnit === 'foot' || normalizedUnit === 'feet') return height * 0.3048;
-
-  return null;
-};
-
 const getBmiCategory = (bmi: number): string => {
   if (bmi < 18.5) return 'underweight';
   if (bmi < 25) return 'normal_weight';
@@ -218,10 +190,13 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
           heightUnit: true,
           weight: true,
           weightUnit: true,
+          dateOfBirth: true,
+          typicalDayType: true,
         },
       });
 
       if (questionnaire) {
+        const target = dailyCalorieTarget(questionnaire);
         const goalKeywords = getGoalKeywords(questionnaire.goal);
         const selectedCuisine = normalizeText(questionnaire.dietType?.[0]);
 
@@ -253,7 +228,7 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
         const forGender = personalizedDietPlans.filter((plan) => planSuitsGender(plan.gender, genderKey));
         if (forGender.length) personalizedDietPlans = forGender;
 
-        if (bmiCategory || selectedCuisine) {
+        if (bmiCategory || selectedCuisine || target) {
           const categoryKeywords = bmiCategory ? BMI_CATEGORY_KEYWORDS[bmiCategory] : [];
           personalizedDietPlans = [...personalizedDietPlans].sort((a, b) => {
             const aText = buildPlanSearchText(a);
@@ -265,15 +240,19 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
               (selectedCuisine && includesAnyKeyword(bText, [selectedCuisine]) ? 2 : 0) +
               (categoryKeywords.length > 0 && includesAnyKeyword(bText, categoryKeywords) ? 1 : 0);
             if (aScore !== bScore) return bScore - aScore;
-            return 0;
+            // Then the plans closest to what the user needs a day.
+            return target && a.calories && b.calories ? Math.abs(a.calories - target) - Math.abs(b.calories - target) : 0;
           });
         }
       }
     }
 
+    // Admins see what is wrong with a plan's content (days that don't match its calories, missing macros).
+    const problems = isAdminViewer(req) ? await dietPlanProblems(personalizedDietPlans.map((plan) => plan.id)) : null;
+
     res.status(200).json({
       success: true,
-      data: personalizedDietPlans,
+      data: problems ? personalizedDietPlans.map((plan) => ({ ...plan, problems: problems.get(plan.id) ?? [] })) : personalizedDietPlans,
       message: 'Diet plans retrieved successfully'
     });
   } catch (error) {
