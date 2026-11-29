@@ -53,6 +53,21 @@ export const goalWeightProblem = (goalKg?: number | null, heightCm?: number | nu
   return `That goal is below a healthy weight for your height. Please choose at least ${minimum} kg.`;
 };
 
+/**
+ * After a weight or height change, the goal weight saved earlier may no longer be a safe one
+ * (it was only checked when it was set). The save still goes through; the app is told to ask the
+ * user to choose a new goal weight.
+ */
+export const goalWeightNeedsReview = (
+  changed: object,
+  saved: { goalWeight?: number | null; height?: number | null; weight?: number | null },
+): boolean => {
+  const sent = changed as { weight?: unknown; height?: unknown; goalWeight?: unknown };
+  return typeof sent.goalWeight !== 'number'
+    && (typeof sent.weight === 'number' || typeof sent.height === 'number')
+    && !!goalWeightProblem(saved.goalWeight, saved.height, saved.weight);
+};
+
 class UnsafeGoalError extends Error {}
 
 const questionnaireSchema = z.object({
@@ -271,6 +286,7 @@ const updateQuestionnaireField = async (
       success: true,
       message: `${fieldName} updated successfully`,
       data: { [fieldName]: questionnaire[fieldName] },
+      ...(goalWeightNeedsReview(validatedData, questionnaire) ? { goalWeightNeedsReview: true } : {}),
     });
   } catch (error) {
     return handleError(res, error, `Update ${fieldName}`);
@@ -307,6 +323,7 @@ const updateQuestionnaireFields = async (
       success: true,
       message: `${responseKey} updated successfully`,
       data: { [responseKey]: responseData },
+      ...(goalWeightNeedsReview(validatedData, questionnaire) ? { goalWeightNeedsReview: true } : {}),
     });
   } catch (error) {
     return handleError(res, error, `Update ${responseKey}`);
@@ -340,6 +357,7 @@ export const createOrUpdateQuestionnaire = async (req: Request, res: Response) =
       success: true,
       message: 'Questionnaire saved successfully',
       data: { questionnaire },
+      ...(goalWeightNeedsReview(validatedData, questionnaire) ? { goalWeightNeedsReview: true } : {}),
     });
   } catch (error) {
     return handleError(res, error, 'Create/Update questionnaire');

@@ -50,3 +50,18 @@ it('refuses a range upside down or not in whole calories', async () => {
   }
   expect(mockPrisma.dietPlan.create).not.toHaveBeenCalled();
 });
+
+it("refuses daily calories no plan should state (users' portions are fitted from them)", async () => {
+  for (const calories of [600, 1199, 4501, 'lots']) {
+    const res = respond();
+    await diets.createDietPlan({ body: { name: 'Crash diet', calories } } as any, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0].message).toBe('Calories per day must be from 1200 to 4500');
+  }
+  mockPrisma.dietPlan.findUnique.mockResolvedValue({ id: 'd1', caloriesMin: null, caloriesMax: null });
+  const update = respond();
+  await diets.updateDietPlan({ params: { id: 'd1' }, body: { calories: 800 } } as any, update);
+  expect(update.status).toHaveBeenCalledWith(400);
+  expect(mockPrisma.dietPlan.create).not.toHaveBeenCalled();
+  expect(mockPrisma.dietPlan.update).not.toHaveBeenCalled();
+});

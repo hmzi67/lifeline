@@ -5,7 +5,7 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { config } from '../config/index.js';
 import { canSee, isAdminViewer, listedDietPlans } from '../utils/contentStatus.js';
 import { toKg, toMeters } from '../utils/bodyUnits.js';
-import { dailyCalorieTarget } from '../utils/calorieTarget.js';
+import { safeTarget } from '../utils/safeTarget.js';
 import { dietPlanProblems } from '../utils/dietPlanProblems.js';
 import { portionFactor, scalePlan, viewerCalorieTarget } from '../utils/portionScale.js';
 import { GOAL_NAME_WORDS, PLAN_GOALS, parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
@@ -70,8 +70,23 @@ const parseCalorieBound = (value: unknown, label: string): number | null | undef
   if (value === undefined) return undefined;
   if (value === null || value === '') return null;
   const kcal = Number(value);
-  if (!Number.isInteger(kcal) || kcal < 500 || kcal > 10000) throw new Error(`${label} must be a whole number from 500 to 10000`);
+  if (!Number.isInteger(kcal) || kcal < 1000 || kcal > 5000) throw new Error(`${label} must be a whole number from 1000 to 5000`);
   return kcal;
+};
+
+/** What a plan may say it gives a day. Users see it fitted to their own calories, within 0.5-2x. */
+export const MIN_PLAN_CALORIES = 1200;
+export const MAX_PLAN_CALORIES = 4500;
+
+/** A plan's daily calories: undefined when not sent, null to clear. Throws a message for the admin. */
+const parsePlanCalories = (value: unknown): number | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null || value === '' || value === 0 || value === '0') return null;
+  const kcal = Number(value);
+  if (!Number.isFinite(kcal) || kcal < MIN_PLAN_CALORIES || kcal > MAX_PLAN_CALORIES) {
+    throw new Error(`Calories per day must be from ${MIN_PLAN_CALORIES} to ${MAX_PLAN_CALORIES}`);
+  }
+  return Math.round(kcal);
 };
 
 /**
@@ -193,11 +208,12 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
           weightUnit: true,
           dateOfBirth: true,
           typicalDayType: true,
+          goalWeight: true,
         },
       });
 
       if (questionnaire) {
-        const target = dailyCalorieTarget(questionnaire);
+        const target = safeTarget(questionnaire)?.calories ?? null;
         const goalKeywords = getGoalKeywords(questionnaire.goal);
         const selectedCuisine = normalizeText(questionnaire.dietType?.[0]);
 
@@ -339,8 +355,10 @@ export const createDietPlan = async (req: Request<{}, {}, CreateDietPlanBody>, r
     let goal: string | null | undefined;
     let range: ReturnType<typeof parseCalorieRange>;
     let targetGender: string | null | undefined;
+    let planCalories: number | null | undefined;
     try {
       goal = parseGoal(req.body.goal);
+      planCalories = parsePlanCalories(calories);
       range = parseCalorieRange(req.body, null);
       targetGender = parsePlanGender(gender);
     } catch (e) {
@@ -351,7 +369,7 @@ export const createDietPlan = async (req: Request<{}, {}, CreateDietPlanBody>, r
     const dietPlan = await prisma.dietPlan.create({
       data: {
         name,
-        calories: calories || null,
+        calories: planCalories ?? null,
         caloriesMin: range.caloriesMin ?? null,
         caloriesMax: range.caloriesMax ?? null,
         duration: duration || null,
@@ -400,8 +418,10 @@ export const updateDietPlan = async (req: Request<{ id: string }, {}, UpdateDiet
     let goal: string | null | undefined;
     let range: ReturnType<typeof parseCalorieRange>;
     let targetGender: string | null | undefined;
+    let planCalories: number | null | undefined;
     try {
       goal = parseGoal(req.body.goal);
+      planCalories = parsePlanCalories(calories);
       range = parseCalorieRange(req.body, existingDietPlan);
       targetGender = parsePlanGender(gender);
     } catch (e) {
@@ -409,14 +429,15 @@ export const updateDietPlan = async (req: Request<{ id: string }, {}, UpdateDiet
       return;
     }
 
-    const updateData: Partial<Omit<CreateDietPlanBody, 'caloriesMin' | 'caloriesMax' | 'gender'>> & {
+    const updateData: Partial<Omit<CreateDietPlanBody, 'calories' | 'caloriesMin' | 'caloriesMax' | 'gender'>> & {
+      calories?: number | null;
       caloriesMin?: number | null;
       caloriesMax?: number | null;
       gender?: string | null;
     } = {};
     if (goal !== undefined) updateData.goal = goal;
     if (name !== undefined) updateData.name = name;
-    if (calories !== undefined) updateData.calories = calories;
+    if (planCalories !== undefined) updateData.calories = planCalories;
     if (range.caloriesMin !== undefined) updateData.caloriesMin = range.caloriesMin;
     if (range.caloriesMax !== undefined) updateData.caloriesMax = range.caloriesMax;
     if (duration !== undefined) updateData.duration = duration;

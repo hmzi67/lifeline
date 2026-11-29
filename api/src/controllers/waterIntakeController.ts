@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { Request, Response } from "express";
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
+import { MAX_DRINK_ML } from '../utils/waterGoal.js';
 
 type Id = string;
 
@@ -48,6 +49,10 @@ class WaterIntakeController {
           success: false,
           message: "Amount is required and must be a positive number",
         });
+        return;
+      }
+      if (amount > MAX_DRINK_ML) {
+        res.status(400).json({ success: false, message: `One drink can be at most ${MAX_DRINK_ML} ml` });
         return;
       }
 
@@ -391,6 +396,10 @@ class WaterIntakeController {
       if (amount !== undefined) {
         if (amount !== null && (typeof amount !== 'number' || amount <= 0)) {
           res.status(400).json({ success: false, message: 'Amount must be a positive number' });
+          return;
+        }
+        if (amount !== null && amount > MAX_DRINK_ML) {
+          res.status(400).json({ success: false, message: `One drink can be at most ${MAX_DRINK_ML} ml` });
           return;
         }
         updateData.amount = amount === null ? null : Math.round(amount);

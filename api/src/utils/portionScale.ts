@@ -2,7 +2,7 @@ import { Request } from 'express';
 import { prisma } from '../config/database.js';
 import { verifyAccessToken } from './accessToken.js';
 import { getAdminRoleId } from './adminRole.js';
-import { dailyCalorieTarget } from './calorieTarget.js';
+import { SafeTarget, safeTarget } from './safeTarget.js';
 
 /**
  * A diet plan's menu is cooked for the plan's calories. Each user sees it with every portion
@@ -89,14 +89,25 @@ export const scalePlanWithDays = <Meal extends ScalableMeal, Day extends { dietP
   dietPlanDays: plan.dietPlanDays.map((day) => ({ ...day, dietPlanMeals: day.dietPlanMeals.map((meal) => scaleMeal(meal, factor)) })),
 });
 
-/** What a user needs a day, from their onboarding answers (null when unknown). */
-export const userCalorieTarget = async (userId: string): Promise<number | null> =>
-  dailyCalorieTarget(
-    await prisma.questionnaire.findFirst({
-      where: { userId },
-      select: { goal: true, gender: true, dateOfBirth: true, height: true, heightUnit: true, weight: true, weightUnit: true, typicalDayType: true },
-    }),
-  );
+/** The questionnaire fields a target is worked out from; select these wherever one is computed. */
+export const TARGET_ANSWERS = {
+  goal: true,
+  gender: true,
+  dateOfBirth: true,
+  height: true,
+  heightUnit: true,
+  weight: true,
+  weightUnit: true,
+  goalWeight: true,
+  typicalDayType: true,
+} as const;
+
+/** A user's daily target with its pace and reasons, from their onboarding answers (null when unknown). */
+export const userSafeTarget = async (userId: string): Promise<SafeTarget | null> =>
+  safeTarget(await prisma.questionnaire.findFirst({ where: { userId }, select: TARGET_ANSWERS }));
+
+/** Just the calories of that target. */
+export const userCalorieTarget = async (userId: string): Promise<number | null> => (await userSafeTarget(userId))?.calories ?? null;
 
 /**
  * The signed-in app user's daily target for a public read route, or null for guests and admins

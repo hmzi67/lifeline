@@ -7,16 +7,17 @@ import { DEFAULT_WATER_GOAL_UNIT, getDefaultWaterGoalAmount } from '../utils/wat
 import { config } from '../config/index.js';
 import { JOIN_STATUS } from '../services/challengeJoin.js';
 import { dayKeyOf, filledDays, menuDayFor, openPlanDay, planLengthDays } from '../utils/planDays.js';
-import { dailyCalorieTarget } from '../utils/calorieTarget.js';
-import { portionFactor, scalePortionSize, userCalorieTarget } from '../utils/portionScale.js';
+import { portionFactor, scalePortionSize, userSafeTarget } from '../utils/portionScale.js';
+import { toKg } from '../utils/bodyUnits.js';
 import { inMealTimeOrder } from '../utils/mealOrder.js';
 import { rowKcal } from '../utils/exerciseCalories.js';
 import { planDayOn } from '../utils/exercisePlanDays.js';
 
 /** The user's weight in kg from onboarding, for calories burned; undefined uses the default. */
 const userWeightKg = async (userId: string): Promise<number | undefined> => {
-  const answers = await prisma.questionnaire.findFirst({ where: { userId }, select: { weight: true } });
-  return answers?.weight ?? undefined;
+  const answers = await prisma.questionnaire.findFirst({ where: { userId }, select: { weight: true, weightUnit: true } });
+  // Older accounts hold pounds under a bare "lbs" unit.
+  return toKg(answers?.weight, answers?.weightUnit) ?? undefined;
 };
 
 const DEFAULT_WATER_GOAL_ML = 2500;
@@ -135,12 +136,9 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
     const unsplitCalories = sum(withMacros.filter((log) => !log.protein && !log.carbs && !log.fat).map((log) => log.calories));
 
     // What this person needs a day, from their answers.
-    const personalCalories = dailyCalorieTarget(
-      await prisma.questionnaire.findFirst({
-        where: { userId },
-        select: { goal: true, gender: true, dateOfBirth: true, height: true, heightUnit: true, weight: true, weightUnit: true, typicalDayType: true },
-      }),
-    );
+    // (calories, what keeps the weight steady, the weekly pace, time to the goal weight, and why)
+    const target = await userSafeTarget(userId);
+    const personalCalories = target?.calories ?? null;
 
     // Get user's active diet plan
     const activeDietPlan = await prisma.userActiveDietPlan.findFirst({
@@ -174,6 +172,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
           unsplitCalories,
           planCalorieTarget: 0,
           personalCalories,
+          target,
           calorieLimit: personalCalories ?? 0,
           loggedMealIds,
           dailyBreakdown: [],
@@ -267,6 +266,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
         unsplitCalories,
         planCalorieTarget,
         personalCalories,
+        target,
         // The day's limit shown in the app: what this user needs (the plan's portions are fitted
         // to it), or the plan's calories when their answers don't give a target.
         calorieLimit: personalCalories || planCalorieTarget || 0,
@@ -841,7 +841,8 @@ export const getProgressSummary = async (req: Request, res: Response) => {
     // Target = the diet plan's daily calorie goal
     const todayCalories = [...todayMealLogs, ...todayFoodLogs].reduce((sum: number, log) => sum + (log.calories || 0), 0);
     // What this user needs a day (plan portions are fitted to it); the plan's calories without one.
-    const calorieTarget = (await userCalorieTarget(userId)) || activeDietPlan?.diet.calories || 0;
+    const safe = await userSafeTarget(userId);
+    const calorieTarget = safe?.calories || activeDietPlan?.diet.calories || 0;
 
     // --- Exercise active days (last 7 days) ---
     const activeDays = new Set(
@@ -906,6 +907,8 @@ export const getProgressSummary = async (req: Request, res: Response) => {
         caloriesIntake: {
           today: todayCalories,
           target: calorieTarget,
+          // The target with its pace and reasons, for the app's "Your daily target" sheet.
+          targetDetail: safe,
           percentage: calorieTarget > 0 ? Math.round((todayCalories / calorieTarget) * 100) : 0,
         },
         exerciseActiveDays: {

@@ -15,3 +15,7 @@ export const getDefaultWaterGoalAmount = async (prisma: PrismaClient): Promise<n
 
   return Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : DEFAULT_WATER_GOAL_AMOUNT;
 };
+
+/** The app's own limits: no single drink over 5 litres, no daily goal over 10 litres. */
+export const MAX_DRINK_ML = 5000;
+export const MAX_WATER_GOAL_ML = 10000;

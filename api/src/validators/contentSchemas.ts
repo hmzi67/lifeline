@@ -16,13 +16,16 @@ export const dietPlanBody = z.object({
   goal: text(50),
 });
 
+/** One meal of a day: nothing a person would eat in a sitting is over this. */
+const mealCalories = numeric.refine((value) => value == null || !(Number(value) > 2500), 'A meal can be at most 2500 kcal');
+
 export const dietPlanDayBody = z.object({ dietId: id, dayNumber: numeric, notes: text(2000) });
 
 export const dietPlanMealBody = z.object({
   dayId: id,
   mealTypeId: id,
   name: text(200),
-  calories: numeric,
+  calories: mealCalories,
   portionSize: text(100),
   image: url,
   recipe: text(10000),

@@ -100,7 +100,7 @@ describe('diet plan: one day per date', () => {
   });
 
   it("logs a plan meal at the user's portion, whatever the app sends", async () => {
-    // A 30-year-old woman, 165 cm, 67.2 kg, office job, losing weight: 1310 kcal on an 1750 kcal plan.
+    // A 30-year-old woman, 165 cm, 67.2 kg, office job, losing weight: 1440 kcal on an 1750 kcal plan (x0.82).
     mockPrisma.questionnaire.findFirst.mockResolvedValueOnce({
       goal: 'Lose weight', gender: 'female', dateOfBirth: new Date('1996-10-30'), height: 165, heightUnit: '165cm', weight: 67.2, weightUnit: '67kg', typicalDayType: 'At Office',
     });
@@ -112,7 +112,7 @@ describe('diet plan: one day per date', () => {
     const res = response();
     await logMeal({ user: { id: 'u' }, body: { activePlanId: 'p', mealId: 'm', date: '2026-11-30', calories: 600 } } as any, res);
     expect(res.status).toHaveBeenCalledWith(201);
-    expect(mockPrisma.dietMealLog.create.mock.calls[0][0].data.calories).toBe(450);
+    expect(mockPrisma.dietMealLog.create.mock.calls[0][0].data.calories).toBe(492);
   });
 });
 

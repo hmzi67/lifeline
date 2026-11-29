@@ -2,6 +2,7 @@ import { prisma } from '../config/database.js';
 import { Request, Response } from 'express';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
+import { MAX_WATER_GOAL_ML } from '../utils/waterGoal.js';
 
 const DEFAULT_WATER_GOAL_ML = 2500;
 
@@ -116,6 +117,10 @@ export const setUserWaterGoal = async (req: Request, res: Response): Promise<voi
     const unit = 'ml';
     if (!Number.isFinite(goalAmount) || goalAmount <= 0) {
       res.status(400).json({ success: false, message: 'Goal amount must be a positive number' });
+      return;
+    }
+    if (goalAmount > MAX_WATER_GOAL_ML) {
+      res.status(400).json({ success: false, message: `A daily water goal can be at most ${MAX_WATER_GOAL_ML} ml` });
       return;
     }
 

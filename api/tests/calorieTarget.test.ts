@@ -9,12 +9,12 @@ const target = (change: object = {}) => dailyCalorieTarget({ ...body, ...change 
 
 describe('dailyCalorieTarget', () => {
   it('works from sex, age, height, weight, day and goal', () => {
-    // 10x79 + 6.25x169 - 5x30 - 161 = 1535.25; x1.3 = 1995.8; -500.
-    expect(target()).toBe(1500);
+    // 10x79 + 6.25x169 - 5x30 - 161 = 1535.25; x1.3 = 1995.8; losing 0.5% of 79 kg a week = -434.5.
+    expect(target()).toBe(1560);
     expect(target({ goal: 'Manage Stress' })).toBe(2000);
-    expect(target({ goal: 'Gain Weight' })).toBe(2300);
-    expect(target({ gender: 'male' })).toBe(1710);
-    expect(target({ typicalDayType: 'Working Physically' })).toBe(1960);
+    expect(target({ goal: 'Gain Weight' })).toBe(2270);
+    expect(target({ gender: 'male' })).toBe(1780);
+    expect(target({ typicalDayType: 'Working Physically' })).toBe(2020);
   });
 
   it('counts the birthday', () => {
@@ -33,8 +33,8 @@ describe('dailyCalorieTarget', () => {
   });
 
   it('reads values saved in other units', () => {
-    expect(target({ weight: 174.17, weightUnit: 'lbs' })).toBe(1500);
-    expect(target({ heightUnit: '5.5ft' })).toBe(1500);
+    expect(target({ weight: 174.17, weightUnit: 'lbs' })).toBe(1560);
+    expect(target({ heightUnit: '5.5ft' })).toBe(1560);
   });
 
   it('says nothing without usable answers', () => {

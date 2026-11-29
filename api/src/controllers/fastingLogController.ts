@@ -22,6 +22,18 @@ const getUserIdFromToken = (req: Request): string | null => {
 };
 
 const MAX_FAST_MINUTES = 7 * 24 * 60;
+/** The longest fast anyone may set out to do, and the longest for someone with diabetes. */
+export const MAX_TARGET_MINUTES = 24 * 60;
+export const MAX_DIABETIC_TARGET_MINUTES = 16 * 60;
+
+/** Why a fast of this length may not be started by this user, or null. */
+export const fastTargetProblem = (targetMinutes: number, isDiabetic: boolean): string | null => {
+  if (targetMinutes > MAX_TARGET_MINUTES) return 'Fasts longer than 24 hours are not safe without a doctor. Please choose 24 hours or less.';
+  if (isDiabetic && targetMinutes > MAX_DIABETIC_TARGET_MINUTES) {
+    return 'With diabetes, fasts longer than 16 hours can be dangerous. Please choose 16 hours or less, and check with your doctor first.';
+  }
+  return null;
+};
 // Clock skew allowed between the phone and the server.
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -89,6 +101,11 @@ export const createFastingLog = async (req: Request, res: Response) => {
       const target = targetMinutes == null ? null : Number(targetMinutes);
       if (target !== null && (!Number.isInteger(target) || target < 1 || target > MAX_FAST_MINUTES)) {
         return res.status(400).json({ success: false, message: 'targetMinutes must be a whole number of minutes' });
+      }
+      if (target !== null) {
+        const answers = target > MAX_DIABETIC_TARGET_MINUTES ? await prisma.questionnaire.findFirst({ where: { userId }, select: { isDiabetic: true } }) : null;
+        const problem = fastTargetProblem(target, answers?.isDiabetic === true);
+        if (problem) return res.status(400).json({ success: false, code: 'UNSAFE_FAST', message: problem });
       }
 
       const active = await prisma.fastingLog.findFirst({ where: { userId, status: 'ACTIVE' } });
