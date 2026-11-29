@@ -17,3 +17,33 @@ export const menuDayFor = <Day extends { dayNumber: number }>(days: Day[], planD
   const menu = [...days].sort((a, b) => a.dayNumber - b.dayNumber);
   return menu[(Math.floor(planDay) - 1) % menu.length];
 };
+
+const DAY_MS = 86_400_000;
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** YYYY-MM-DD of a date-only column (stored as UTC midnight). */
+export const dayKeyOf = (date: Date): string => date.toISOString().slice(0, 10);
+
+/**
+ * The user's local day: the one the app sent when it is today somewhere on Earth (so a wrong
+ * phone clock can't skip ahead), otherwise the server's.
+ */
+export const localDayKey = (sent: unknown, now = new Date()): string => {
+  if (typeof sent === 'string' && DAY_KEY.test(sent)) {
+    const day = Date.parse(`${sent}T00:00:00Z`);
+    if (day <= now.getTime() + 14 * 3_600_000 && day + DAY_MS > now.getTime() - 12 * 3_600_000) return sent;
+  }
+  return dayKeyOf(now);
+};
+
+/** The date (as stored) the day after `dayKey`. */
+export const dayAfter = (dayKey: string): Date => new Date(Date.parse(`${dayKey}T00:00:00Z`) + DAY_MS);
+
+/**
+ * The plan day a user is on at `dayKey`. A plan moves one day per calendar date: after a day is
+ * finished the next one waits for the following date, and until then the finished day shows.
+ */
+export const openPlanDay = (plan: { currentDay: number; dayOpensOn: Date | null }, dayKey: string, length: number): number =>
+  plan.dayOpensOn && plan.currentDay > 1 && plan.currentDay <= length && dayKeyOf(plan.dayOpensOn) > dayKey
+    ? plan.currentDay - 1
+    : plan.currentDay;

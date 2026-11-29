@@ -102,7 +102,11 @@ export const exerciseProgressBody = z.object({
 });
 
 export const startActiveDietPlanBody = z.object({ userId: id, dietId: id, currentDay: numeric, replaceActive: flag });
-export const activeDietPlanDayBody = z.object({ currentDay: numeric });
+export const activeDietPlanDayBody = z.object({
+  currentDay: numeric,
+  /** The user's local day (YYYY-MM-DD). */
+  date: dateText,
+});
 export const startActiveExercisePlanBody = z.object({ userId: id, planId: id, currentWeek: numeric });
 export const activeExercisePlanWeekBody = z.object({ currentWeek: numeric });
 

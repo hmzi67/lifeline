@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
+import { dayAfter, menuDayFor } from '../utils/planDays.js';
 
 const prismaClient = prisma as any;
 
@@ -125,6 +126,16 @@ export const logMeal = async (req: Request, res: Response): Promise<void> => {
     if (!meal || meal.day.dietId !== activePlan.dietId) {
       res.status(404).json({ success: false, message: 'Meal does not belong to the active diet plan' });
       return;
+    }
+
+    // On the date a day was finished, the next day's meals wait until it opens.
+    if (activePlan.dayOpensOn && dayAfter(dateOnlyString(logDate)).getTime() === activePlan.dayOpensOn.getTime()) {
+      const days = await prisma.dietPlanDay.findMany({ where: { dietId: activePlan.dietId }, select: { id: true, dayNumber: true } });
+      const finishedDay = menuDayFor(days, activePlan.currentDay - 1);
+      if (finishedDay && finishedDay.id !== meal.day.id) {
+        res.status(409).json({ success: false, code: 'PLAN_DAY_LOCKED', message: "Today's meals are done. The next day opens tomorrow." });
+        return;
+      }
     }
 
     const payload = {

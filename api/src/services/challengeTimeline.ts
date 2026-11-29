@@ -33,3 +33,20 @@ export const challengePhase = (challenge: TimedChallenge, now = new Date()): Cha
   const start = challenge.scheduledAt ?? challenge.startDate;
   return start && start > now ? 'upcoming' : 'live';
 };
+
+/**
+ * The challenge's last day (YYYY-MM-DD), the first on which it can be marked as completed; null
+ * when it has no length (no end date or number of days).
+ */
+export const challengeLastDay = (challenge: Omit<TimedChallenge, 'status'> & { durationDays: number | null }): string | null => {
+  if (challenge.endDate) return challenge.endDate.toISOString().slice(0, 10);
+  const start = challenge.scheduledAt ?? challenge.startDate;
+  if (!start || !challenge.durationDays) return null;
+  return new Date(start.getTime() + (challenge.durationDays - 1) * 86_400_000).toISOString().slice(0, 10);
+};
+
+/** Whether the last day has begun somewhere on Earth (or the admin closed the challenge). */
+export const canCompleteChallenge = (challenge: TimedChallenge & { durationDays: number | null }, now = new Date()): boolean => {
+  const lastDay = challengeLastDay(challenge);
+  return challenge.status === 'COMPLETED' || !lastDay || Date.parse(`${lastDay}T00:00:00Z`) - 14 * 3_600_000 <= now.getTime();
+};

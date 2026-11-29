@@ -5,7 +5,7 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { z } from 'zod';
 import { prisma } from '../config/database.js';
 import { notifyUser } from '../services/notificationService.js';
-import { challengePhase, isChallengeVisible, visibleChallengeWhere } from '../services/challengeTimeline.js';
+import { challengePhase, isChallengeVisible, visibleChallengeWhere, canCompleteChallenge, challengeLastDay } from '../services/challengeTimeline.js';
 import {
   CHALLENGE_DURATIONS,
   CHALLENGE_PRICES,
@@ -292,6 +292,8 @@ const toPublicChallenge = <T extends IncludedChallenge>(
     .filter((url): url is string => !!url),
   isJoined: joinedIds.get(challenge.id)?.status === JOIN_STATUS.JOINED,
   isCompleted: !!joinedIds.get(challenge.id)?.completedAt,
+  // The first day it can be marked as completed; null when that is any day.
+  completableOn: challenge.status === 'COMPLETED' ? null : challengeLastDay(challenge),
   // PENDING, APPROVED (paid: may now pay), JOINED, REJECTED, or null if never asked.
   joinStatus: joinedIds.get(challenge.id)?.status ?? null,
   joinRejectionReason: joinedIds.get(challenge.id)?.rejectionReason ?? null,
@@ -846,6 +848,9 @@ export const completeChallenge = async (req: Request<{ id: string }>, res: Respo
     if (!userChallenge?.challenge) throw new AppError('Join this challenge before completing it', 404);
     if (challengePhase(userChallenge.challenge) === 'upcoming') {
       throw new AppError("This challenge hasn't started yet", 400);
+    }
+    if (!userChallenge.completedAt && !canCompleteChallenge(userChallenge.challenge)) {
+      throw new AppError(`You can mark this challenge as completed on its last day, ${challengeLastDay(userChallenge.challenge)}.`, 400);
     }
 
     const completed = userChallenge.completedAt

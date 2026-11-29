@@ -378,6 +378,8 @@ model UserActiveDietPlan {
   userId       String        @map("user_id")
   dietId       String        @map("diet_id")
   currentDay   Int           @map("current_day")
+  /// The local date currentDay opens on (the day after the one before it was finished). Null: open.
+  dayOpensOn   DateTime?     @map("day_opens_on") @db.Date
   startedAt    DateTime      @map("started_at")
   pausedAt     DateTime?     @map("paused_at")
   /// Set when the user deactivates the plan (e.g. to start another). Ended rows keep their

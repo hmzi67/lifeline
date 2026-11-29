@@ -6,10 +6,10 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { DEFAULT_WATER_GOAL_UNIT, getDefaultWaterGoalAmount } from '../utils/waterGoal.js';
 import { config } from '../config/index.js';
 import { JOIN_STATUS } from '../services/challengeJoin.js';
-import { menuDayFor } from '../utils/planDays.js';
+import { dayKeyOf, menuDayFor, openPlanDay, planLengthDays } from '../utils/planDays.js';
 import { inMealTimeOrder } from '../utils/mealOrder.js';
 import { rowKcal } from '../utils/exerciseCalories.js';
-import { currentPlanDayRows } from '../utils/exercisePlanDays.js';
+import { planDayOn } from '../utils/exercisePlanDays.js';
 
 /** The user's weight in kg from onboarding, for calories burned; undefined uses the default. */
 const userWeightKg = async (userId: string): Promise<number | undefined> => {
@@ -168,7 +168,10 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
 
     // Get the diet plan day for the current day (used for planned meal display); the menu repeats.
     const { dietPlanDays, duration } = activeDietPlan.diet;
-    const currentDayPlan = menuDayFor(dietPlanDays, activeDietPlan.currentDay || currentDay, duration);
+    const planDay = activeDietPlan.currentDay
+      ? openPlanDay(activeDietPlan, dayStr, planLengthDays(duration, dietPlanDays.length))
+      : currentDay;
+    const currentDayPlan = menuDayFor(dietPlanDays, planDay, duration);
 
     // Planned meals for today (shown in "Today's Plan" section)
     const mealBreakdown: Array<{
@@ -218,7 +221,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
       }
     } else {
       dailyBreakdown.push({
-        day: activeDietPlan.currentDay || currentDay,
+        day: planDay,
         calories: consumedCalories,
         meals: mealBreakdown,
       });
@@ -236,7 +239,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
         cheatMealCalories,
         macros,
         planCalorieTarget,
-        currentDay: activeDietPlan.currentDay,
+        currentDay: planDay,
         mealBreakdown,
         loggedMealIds,
         dailyBreakdown,
@@ -834,18 +837,29 @@ export const getProgressSummary = async (req: Request, res: Response) => {
             completed: true,
             ...(activeExercisePlan.startedAt ? { completedAt: { gte: activeExercisePlan.startedAt } } : {}),
           },
-          select: { exerciseScheduleId: true },
+          select: { exerciseScheduleId: true, completedAt: true },
+          orderBy: { completedAt: 'asc' },
         })
       : [];
-    const todaysSchedule = activeExercisePlan
-      ? currentPlanDayRows(activeExercisePlan.plan.exercisePlanWeeks, new Set(finishedRows.map((row) => row.exerciseScheduleId)))
-      : [];
+    // When each workout was first finished, as the user's local day (the app sends its UTC offset).
+    const summaryOffset = Number(req.query.tzOffset);
+    const summaryOffsetMs = Number.isFinite(summaryOffset) && Math.abs(summaryOffset) <= 14 * 60 ? summaryOffset * 60000 : 0;
+    const finishedOn = new Map<string, string>();
+    for (const row of finishedRows) {
+      if (finishedOn.has(row.exerciseScheduleId)) continue;
+      finishedOn.set(row.exerciseScheduleId, row.completedAt ? dayKeyOf(new Date(row.completedAt.getTime() - summaryOffsetMs)) : '');
+    }
+    const { rows: todaysSchedule, done: workoutDone } = activeExercisePlan
+      ? planDayOn(activeExercisePlan.plan.exercisePlanWeeks, finishedOn, todaySummaryStr)
+      : { rows: [], done: false };
     const todayWorkout = activeExercisePlan
       ? {
           planName: activeExercisePlan.plan.name,
           exercises: todaysSchedule.map((item) => item.exercise.name).filter(Boolean),
           calories: todaysSchedule.reduce((sum, item) => sum + rowKcal(item, summaryWeightKg), 0),
           isRestDay: todaysSchedule.length === 0,
+          // Today's plan day is finished; the next one opens tomorrow.
+          isDone: workoutDone,
         }
       : null;
 

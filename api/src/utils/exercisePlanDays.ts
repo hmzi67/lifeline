@@ -9,8 +9,13 @@ const rank = (day: string) => {
   return index === -1 ? 99 : index;
 };
 
-/** The rows of the plan's current day: the first one with a workout not yet finished; empty once all are done. */
-export const currentPlanDayRows = <T extends Row>(weeks: Week<T>[], finished: Set<string>): T[] => {
+/**
+ * The plan day on `today` (YYYY-MM-DD): the first one with a workout not yet finished; no rows once
+ * all are done. One day per calendar date: a day finished today stays (`done`) until tomorrow.
+ * `finishedOn`: schedule row id -> the local day it was first finished.
+ */
+export const planDayOn = <T extends Row>(weeks: Week<T>[], finishedOn: Map<string, string>, today: string): { rows: T[]; done: boolean } => {
+  let finishedToday: T[] | null = null;
   for (const week of [...weeks].sort((a, b) => a.weekNumber - b.weekNumber)) {
     const byDay = new Map<string, T[]>();
     for (const row of week.exercisePlanSchedule) {
@@ -19,8 +24,12 @@ export const currentPlanDayRows = <T extends Row>(weeks: Week<T>[], finished: Se
     }
     for (const day of [...byDay.keys()].sort((a, b) => rank(a) - rank(b))) {
       const rows = byDay.get(day)!;
-      if (rows.some((row) => !finished.has(row.id))) return rows;
+      if (rows.some((row) => !finishedOn.has(row.id))) {
+        return finishedToday ? { rows: finishedToday, done: true } : { rows, done: false };
+      }
+      // A day is finished with its last workout.
+      if (rows.map((row) => finishedOn.get(row.id)!).sort().at(-1) === today) finishedToday = rows;
     }
   }
-  return [];
+  return finishedToday ? { rows: finishedToday, done: true } : { rows: [], done: false };
 };

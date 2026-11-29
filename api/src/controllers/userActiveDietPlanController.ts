@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { Request, Response } from 'express';
 import { isPublished } from '../utils/contentStatus.js';
+import { dayAfter, dayKeyOf, localDayKey } from '../utils/planDays.js';
 import { withMealsInTimeOrder } from '../utils/mealOrder.js';
 
 /** The user's current plan: the one not ended. A unique index keeps it to one per user. */
@@ -315,9 +316,9 @@ export const resumeActiveDietPlan = async (req: Request, res: Response): Promise
 export const updateCurrentDay = async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
-    const { currentDay } = req.body;
+    const currentDay = Math.floor(Number(req.body.currentDay));
 
-    if (!currentDay) {
+    if (!Number.isFinite(currentDay) || currentDay < 1) {
       res.status(400).json({
         success: false,
         message: 'Current day is required'
@@ -337,9 +338,27 @@ export const updateCurrentDay = async (req: Request, res: Response): Promise<voi
       return;
     }
 
+    // A plan moves on one day per calendar date. Going back (start again, or a meal unticked after
+    // the day was finished) opens that day straight away.
+    let dayOpensOn: Date | null = null;
+    if (currentDay === activePlan.currentDay) {
+      dayOpensOn = activePlan.dayOpensOn;
+    } else if (currentDay > activePlan.currentDay) {
+      const today = localDayKey(req.body.date);
+      if (currentDay > activePlan.currentDay + 1) {
+        res.status(409).json({ success: false, code: 'PLAN_DAY_LOCKED', message: 'Finish the current day first.' });
+        return;
+      }
+      if (activePlan.dayOpensOn && dayKeyOf(activePlan.dayOpensOn) > today) {
+        res.status(409).json({ success: false, code: 'PLAN_DAY_LOCKED', message: `Day ${activePlan.currentDay} opens tomorrow.` });
+        return;
+      }
+      dayOpensOn = dayAfter(today);
+    }
+
     const updatedPlan = await prisma.userActiveDietPlan.update({
       where: { id },
-      data: { currentDay },
+      data: { currentDay, dayOpensOn },
       include: {
         user: {
           select: {
