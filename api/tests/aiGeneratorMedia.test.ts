@@ -12,7 +12,7 @@ jest.mock('../src/middleware/upload', () => ({
 import sharp from 'sharp';
 import { compactPicture, pictureFor, stockVideo } from '../src/services/aiGenerator/media';
 
-import { bestStockHit, exerciseStockSubject, mealStockSubject } from '../src/services/aiGenerator/stockSearch';
+import { bestStockHit, coverStockSubject, exerciseStockSubject, mealStockSubject } from '../src/services/aiGenerator/stockSearch';
 
 const subject = { prompt: 'a squat', stock: exerciseStockSubject('Squat') };
 const signal = new AbortController().signal;
@@ -71,11 +71,68 @@ describe('stock photos that match', () => {
     expect(bestStockHit([{ tags: 'coffee beans, roasted, food' }], chickpeas, 0)).toBeNull();
   });
 
-  it('wants the movement in an exercise photo', () => {
+  it('wants the movement in an exercise photo, with every meaningful word of its name', () => {
     const pushUps = exerciseStockSubject('Wall Push-Ups');
     expect(bestStockHit([{ tags: 'plank, abs, sport, fitness' }], pushUps, 0)).toBeNull();
-    const right = { tags: 'man, push-ups, fitness' };
+    // A floor push-up is not a wall push-up.
+    expect(bestStockHit([{ tags: 'man, push-ups, fitness' }], pushUps, 0)).toBeNull();
+    const right = { tags: 'wall, push-ups, fitness' };
     expect(bestStockHit([right], pushUps, 0)).toBe(right);
+    expect(pushUps.queries).toEqual(['wall push ups exercise', 'wall push ups']);
+  });
+
+  it('keeps words that change the exercise (high, back, arm, leg, side)', () => {
+    const cases: [string, string, string][] = [
+      ['High Knees', 'knees, running, fitness', 'high knees, cardio, fitness'],
+      ['Back Extension', 'extension, gym', 'back extension, gym, fitness'],
+      ['Arm Circles', 'circles, fitness', 'arm circles, warm up, fitness'],
+      ['Side Plank', 'plank, core, fitness', 'side plank, core, fitness'],
+      ['Single Leg Deadlift', 'deadlift, barbell, gym', 'single leg deadlift, gym'],
+    ];
+    for (const [name, wrong, right] of cases) {
+      const subject = exerciseStockSubject(name);
+      expect(bestStockHit([{ tags: wrong }], subject)).toBeNull();
+      expect(bestStockHit([{ tags: right }], subject)).toEqual({ tags: right });
+    }
+  });
+
+  it('accepts a name written as one word, and the words of the photo page link', () => {
+    const subject = exerciseStockSubject('Push Up');
+    expect(bestStockHit([{ tags: 'pushups, fitness' }], subject)).toEqual({ tags: 'pushups, fitness' });
+    const fromLink = { tags: 'woman, fitness', pageURL: 'https://pixabay.com/photos/woman-push-up-floor-4583748/' };
+    expect(bestStockHit([fromLink], subject)).toBe(fromLink);
+    // A photo that is not about fitness is never used, whatever its words.
+    expect(bestStockHit([{ tags: 'push up, button' }], subject)).toBeNull();
+  });
+
+  it("wants all of a dish's main words, not just its main food", () => {
+    const salan = mealStockSubject('Chicken salan with masoor dal');
+    expect(salan.queries).toEqual(['chicken curry', 'curry', 'chicken']);
+    // Found by the plain "chicken" search, but it is not a curry.
+    expect(bestStockHit([{ tags: 'chicken, grilled, food' }], salan, 2)).toBeNull();
+    expect(bestStockHit([{ tags: 'curry, rice, food' }], salan, 1)).toBeNull();
+    const right = { tags: 'chicken curry, indian food, dinner' };
+    expect(bestStockHit([right], salan, 2)).toBe(right);
+    const oats = mealStockSubject('Overnight oats with banana');
+    expect(bestStockHit([{ tags: 'oats, breakfast' }], oats)).toBeNull();
+    expect(bestStockHit([{ tags: 'overnight oats, breakfast, jar' }], oats)).not.toBeNull();
+  });
+
+  it('checks a plan cover the same way', () => {
+    const cover = coverStockSubject('Full Body workout', 'exercise');
+    expect(bestStockHit([{ tags: 'beach, sunset, sea' }], cover)).toBeNull();
+    expect(bestStockHit([{ tags: 'body, lotion, beauty' }], cover)).toBeNull();
+    expect(bestStockHit([{ tags: 'full body, gym, fitness' }], cover)).not.toBeNull();
+    const food = coverStockSubject('Keto healthy food', 'food');
+    expect(bestStockHit([{ tags: 'gym, fitness, keto' }], food)).toBeNull();
+    expect(bestStockHit([{ tags: 'keto, avocado, food' }], food)).not.toBeNull();
+  });
+
+  it('leaves a cover out when no stock photo shows it', async () => {
+    global.fetch = jest.fn().mockResolvedValue(json({ hits: [{ tags: 'beach, sunset', largeImageURL: 'https://cdn.example/beach.jpg' }] })) as any;
+    const result = await pictureFor('stock', { prompt: 'cover', stock: coverStockSubject('Legs workout', 'exercise') }, signal);
+    expect(result.url).toBeNull();
+    expect(result.note).toMatch(/No matching stock photo/);
   });
 
   it('wants every word of a short exercise name', () => {

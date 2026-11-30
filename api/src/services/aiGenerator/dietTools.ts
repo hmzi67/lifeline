@@ -7,7 +7,7 @@ import { balancePlanMacros, macroTargets } from './macros.js';
 import { checkCuisine, cuisineName } from './dietRules.js';
 import { checkDietPlan, dailyCalories, DietDayComputed, DietSpec, scalePortionsToTarget } from './validate.js';
 import { existingPlanNames } from './exerciseTools.js';
-import { PLAN_LENGTH_DAYS } from './constants.js';
+import { FREE_DAY_EVERY, hasFreeDay, PLAN_LENGTH_DAYS } from './constants.js';
 import { mealAllergens, planAllergens } from '../../utils/allergens.js';
 import type { NutritionSource } from './constants.js';
 import type { AgentState, ToolResult } from './agentTypes.js';
@@ -279,6 +279,8 @@ const writeDietPlanDraft = async (
         duration: `${Math.max(PLAN_LENGTH_DAYS, plan.days.length)} days`,
         cuisineName: cuisineName(spec.cuisine),
         dietType: spec.dietType,
+        // Every 7th plan day is the user's free (cheat) day, unless the admin turned it off.
+        freeDayEvery: hasFreeDay(spec as unknown as Record<string, unknown>) ? FREE_DAY_EVERY : null,
         // Every meal's ingredients are known here, so the plan's allergens are complete.
         ...planAllergens(days.flatMap((day) => day.meals.map((meal) => ({ name: meal.name, ingredients: meal.ingredientList })))),
       };

@@ -30,6 +30,7 @@ import {
     type JobStatus,
     type MediaSource,
     type PlanKind,
+    type PlanPreview,
 } from '@/services/aiGeneratorService';
 import AiPlanPreview from './AiPlanPreview';
 import { calorieWarnings, usualCaloriesHint } from '@/lib/planCalories';
@@ -263,6 +264,7 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
     const [days, setDays] = useState('7');
     const [mealsPerDay, setMealsPerDay] = useState('4');
     const [cuisine, setCuisine] = useState('');
+    const [freeDay, setFreeDay] = useState(true);
 
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
@@ -311,6 +313,7 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                       days: Number(days),
                       mealsPerDay: Number(mealsPerDay),
                       cuisine: optional(cuisine),
+                      freeDay,
                       brief: optional(brief),
                   };
         setSubmitting(true);
@@ -453,6 +456,13 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                             </Field>
                         </div>
                     </div>
+                    <label className="inline-flex items-start gap-2 text-sm text-gray-800 cursor-pointer">
+                        <input type="checkbox" className="mt-0.5 w-4 h-4 accent-cyan-600" checked={freeDay} onChange={(e) => setFreeDay(e.target.checked)} />
+                        <span>
+                            Weekly free day{' '}
+                            <span className="block text-xs text-gray-500">Every 7th day of the plan is a free day: users may eat a little more that day (up to a quarter above their usual calories).</span>
+                        </span>
+                    </label>
                 </div>
             )}
 
@@ -588,7 +598,9 @@ const IDEAS_HEADING = 'Optional ideas from the coach review:';
 
 /** The coach review's optional ideas for a job: stored on newer jobs, read from the message on older ones. */
 const coachIdeas = (job: GenerationJob): string[] => {
-    if (job.reviewData?.suggestions?.length) return job.reviewData.suggestions;
+    // What the review said must be fixed comes first: an exercise plan can't be published until a new version fixes it.
+    const mustFix = job.reviewData?.coachIssues ?? [];
+    if (job.reviewData?.suggestions?.length || mustFix.length) return [...mustFix, ...(job.reviewData?.suggestions ?? [])];
     const message = job.errorMessage ?? '';
     const start = message.indexOf(IDEAS_HEADING);
     if (start < 0) return [];
@@ -748,6 +760,36 @@ const JobRow: React.FC<{
     );
 };
 
+/** Meals or exercises of a plan (and its cover) that have no picture right now, by name. */
+const missingInPreview = (preview: PlanPreview): string[] => {
+    const names =
+        preview.kind === 'diet'
+            ? preview.days.flatMap((day) => day.meals.filter((meal) => !meal.image).map((meal) => meal.name))
+            : preview.weeks.flatMap((week) => week.days.flatMap((day) => day.exercises.filter((row) => !row.exercise.image).map((row) => row.exercise.name ?? 'an exercise')));
+    return [...new Set(names), ...(preview.image ? [] : ['the cover picture'])];
+};
+
+/**
+ * One line per picked plan that had pictures missing when it was made and still has, e.g.
+ * “Leg Day”: Squat, Lunge. Pictures added since are left out (each plan is looked at again);
+ * if that fails, the list saved with the plan is used.
+ */
+const picturesStillMissing = async (batchId: string, jobs: GenerationJob[], plans: Map<string, BatchPlan>) => {
+    const lines: string[] = [];
+    for (const job of jobs) {
+        const saved = job.reviewData;
+        if (!job.resultPlanId || (!saved?.missingPictures?.length && !saved?.missingCover)) continue;
+        let names: string[];
+        try {
+            names = missingInPreview(await aiGeneratorService.planPreview(batchId, job.resultPlanId));
+        } catch {
+            names = [...(saved.missingPictures ?? []), ...(saved.missingCover ? ['the cover picture'] : [])];
+        }
+        if (names.length) lines.push(`“${plans.get(job.resultPlanId)?.name ?? `Plan #${job.position + 1}`}”: ${names.join(', ')}`);
+    }
+    return lines;
+};
+
 const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchId, onBack }) => {
     const [batch, setBatch] = useState<GenerationBatch | null>(null);
     const [error, setError] = useState('');
@@ -795,17 +837,22 @@ const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchI
         }
     };
 
-    const publish = (planIds?: string[]) => {
+    const publish = async (planIds?: string[]) => {
         const count = planIds?.length ?? drafts.length;
         // Plans the coach review flagged, or whose job failed, deserve a second look before going live.
         const picked = new Set(planIds ?? drafts.map((plan) => plan.id));
-        const flagged = (batch?.jobs ?? []).filter((job) => job.resultPlanId && picked.has(job.resultPlanId) && job.status === 'needs_attention').length;
+        const pickedJobs = (batch?.jobs ?? []).filter((job) => job.resultPlanId && picked.has(job.resultPlanId));
+        const flagged = pickedJobs.filter((job) => job.status === 'needs_attention').length;
         const warning = !flagged
             ? ''
             : count === 1
-              ? ' It is marked “Needs review”: the coach review found something to fix first.'
-              : ` ${flagged} of them ${flagged === 1 ? 'is' : 'are'} marked “Needs review”: the coach review found something to fix first.`;
-        if (!window.confirm(`Publish ${count} plan${count === 1 ? '' : 's'}? Users will see ${count === 1 ? 'it' : 'them'} in the app.${warning}`)) return;
+              ? ' It is marked “Needs review”: read the note on its row first.'
+              : ` ${flagged} of them ${flagged === 1 ? 'is' : 'are'} marked “Needs review”: read the notes on their rows first.`;
+        const noPictures = await picturesStillMissing(batchId, pickedJobs, planById);
+        const pictureWarning = noPictures.length
+            ? `\n\nThese still have no picture, so the app shows an empty space instead:\n${noPictures.map((line) => `• ${line}`).join('\n')}`
+            : '';
+        if (!window.confirm(`Publish ${count} plan${count === 1 ? '' : 's'}? Users will see ${count === 1 ? 'it' : 'them'} in the app.${warning}${pictureWarning}`)) return;
         run(async () => {
             const result = await aiGeneratorService.publish(batchId, planIds);
             const extras = [

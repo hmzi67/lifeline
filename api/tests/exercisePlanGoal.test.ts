@@ -129,3 +129,67 @@ describe('gender', () => {
     expect(mockPrisma.exercisePlan.update.mock.calls[0][0].data.gender).toBeNull();
   });
 });
+
+describe('fallback and ranking', () => {
+  const { planGenderWhere } = require('../src/utils/planGender') as typeof import('../src/utils/planGender');
+  const started = { id: { in: ['started-1'] } };
+
+  it.each(['Intermittent Fasting', 'Modify your Diet', null])(
+    'filters a woman with no exercise goal (%p) by gender only, never male plans',
+    async (goal) => {
+      mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal, gender: 'Female' });
+      expect(await listWhere({ headers: { authorization: bearer() } })).toEqual({
+        ...FILLED_EXERCISE_PLANS,
+        OR: [...planGenderWhere('female').OR, started],
+      });
+    },
+  );
+
+  it('falls back step by step: goal and gender, then gender, then everything', async () => {
+    mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal: 'Build Muscle', gender: 'female' });
+    mockPrisma.exercisePlan.count.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
+    expect(await listWhere({ headers: { authorization: bearer() } })).toEqual({
+      ...FILLED_EXERCISE_PLANS,
+      OR: [...planGenderWhere('female').OR, started],
+    });
+
+    mockPrisma.exercisePlan.count.mockReset().mockResolvedValue(0);
+    expect(await listWhere({ headers: { authorization: bearer() } })).toEqual(FILLED_EXERCISE_PLANS);
+  });
+
+  it('ranks the list for the user: goal-less first for a diet goal, then level and focus', async () => {
+    mockPrisma.questionnaire.findFirst.mockResolvedValue({
+      goal: 'Intermittent Fasting', gender: 'female', fitnessLevel: 'Athletic', bodyFocusArea: ['Legs'],
+      physicalLimitations: 'None', weight: 60, weightUnit: 'kg', height: 165, heightUnit: 'cm',
+    });
+    mockPrisma.exercisePlan.findMany.mockResolvedValue([
+      { id: 'a', goal: 'build_muscle', level: 'advanced', focusAreas: ['Legs'] },
+      { id: 'b', goal: null, level: 'beginner', focusAreas: ['Legs'] },
+      { id: 'c', goal: null, level: 'advanced', focusAreas: ['Arms'] },
+      { id: 'd', goal: null, level: 'advanced', focusAreas: ['Legs'] },
+    ]);
+    const r = res();
+    await plans.getAllExercisePlans({ params: {}, query: {}, headers: { authorization: bearer() } } as any, r);
+    expect(r.json.mock.calls[0][0].data.map((p: any) => p.id)).toEqual(['d', 'c', 'b', 'a']);
+  });
+
+  it('adds Obesity for an obese BMI and puts weight-loss plans last when underweight', async () => {
+    const week = (...names: string[]) => [{ exercisePlanSchedule: names.map((name) => ({ exercise: { name } })) }];
+    mockPrisma.exercisePlan.findMany.mockResolvedValue([
+      { id: 'jumps', goal: null, exercisePlanWeeks: week('Burpees', 'Jumping Jacks') },
+      { id: 'walks', goal: 'weight_loss', exercisePlanWeeks: week('Walking', 'Glute Bridge') },
+      { id: 'lifts', goal: null, exercisePlanWeeks: week('Goblet Squat', 'Glute Bridge') },
+    ]);
+    const listed = async () => {
+      const r = res();
+      await plans.getAllExercisePlans({ params: {}, query: {}, headers: { authorization: bearer() } } as any, r);
+      return r.json.mock.calls[0][0].data.map((p: any) => p.id);
+    };
+    mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal: null, physicalLimitations: 'None', weight: 120, weightUnit: 'kg', height: 170, heightUnit: 'cm' });
+    // Jumps left out for Obesity; plans without a goal first (no goal given).
+    expect(await listed()).toEqual(['lifts', 'walks']);
+
+    mockPrisma.questionnaire.findFirst.mockResolvedValue({ goal: null, physicalLimitations: 'None', weight: 48, weightUnit: 'kg', height: 175, heightUnit: 'cm' });
+    expect(await listed()).toEqual(['jumps', 'lifts', 'walks']);
+  });
+});

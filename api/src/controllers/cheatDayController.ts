@@ -3,7 +3,14 @@ import { Request, Response } from 'express';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { getMediaCategory } from '../middleware/upload.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
-import { cheatDayEligibility } from '../services/cheatDayEligibility.js';
+import { cheatDayDate, cheatDayEligibility, MAX_CHEAT_ENTRY_KCAL } from '../services/cheatDayEligibility.js';
+
+/** "Sunday 7 December" for messages. */
+const dayName = (key: string) => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+/** One cheat entry over MAX_CHEAT_ENTRY_KCAL is a typing mistake; returns the message, or null. */
+const entryTooBig = (calories: number | null | undefined) =>
+  calories && calories > MAX_CHEAT_ENTRY_KCAL ? `One meal can be at most ${MAX_CHEAT_ENTRY_KCAL} kcal. Please check the number.` : null;
 
 // Get all cheat days for a user
 export const getUserCheatDays = async (req: Request, res: Response): Promise<void> => {
@@ -139,18 +146,30 @@ export const logCheatDay = async (req: Request, res: Response): Promise<void> =>
     }
 
     // A cheat day is earned by following the diet plan for a week; until then nothing is logged.
-    const day = typeof req.body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date)
-      ? req.body.date
-      : new Date().toISOString().slice(0, 10);
+    // The user's local day (current builds send it). Older builds send none: their meals keep no
+    // saved day and are placed by when they were logged, as before.
+    const sentDay = req.body.date === undefined ? null : cheatDayDate(req.body.date);
+    if (req.body.date !== undefined && !sentDay) {
+      res.status(400).json({ success: false, message: 'Cheat meals can only be logged for today.' });
+      return;
+    }
+    const day = sentDay ?? new Date().toISOString().slice(0, 10);
+    const tooBig = entryTooBig(nutrient(calories, true));
+    if (tooBig) {
+      res.status(400).json({ success: false, code: 'CHEAT_ENTRY_TOO_BIG', message: tooBig });
+      return;
+    }
     const eligibility = await cheatDayEligibility(userId, day);
     if (!eligibility.eligible) {
       const daysToGo = Math.max(eligibility.required - eligibility.streakDays, 0);
       res.status(403).json({
         success: false,
         code: 'CHEAT_DAY_LOCKED',
-        message: eligibility.hasActivePlan
-          ? `Follow your diet plan for ${daysToGo} more day${daysToGo === 1 ? '' : 's'} to unlock your cheat day.`
-          : 'Start a diet plan to earn a cheat day.',
+        message: !eligibility.hasActivePlan
+          ? 'Start a diet plan to earn a cheat day.'
+          : eligibility.lockedBecause === 'used_this_week' && eligibility.lastCheatDay && eligibility.nextUnlockOn
+            ? `You had your cheat day on ${dayName(eligibility.lastCheatDay)}. The next one can be on ${dayName(eligibility.nextUnlockOn)}.`
+            : `Follow your diet plan for ${daysToGo} more day${daysToGo === 1 ? '' : 's'} to unlock your cheat day.`,
         data: eligibility,
       });
       return;
@@ -176,7 +195,9 @@ export const logCheatDay = async (req: Request, res: Response): Promise<void> =>
         protein: nutrient(protein) ?? null,
         carbs: nutrient(carbs) ?? null,
         fat: nutrient(fat) ?? null,
-        loggedAt: new Date()
+        loggedAt: new Date(),
+        // The local day it belongs to, for one cheat day a week and its ceiling.
+        date: sentDay ? new Date(`${sentDay}T00:00:00Z`) : null
       },
       include: {
         user: {
@@ -189,9 +210,12 @@ export const logCheatDay = async (req: Request, res: Response): Promise<void> =>
       }
     });
 
+    // Still saved when the day goes over its ceiling (the numbers stay true); the app says so.
+    const caloriesToday = eligibility.caloriesToday + (cheatDay.calories ?? 0);
     res.status(201).json({
       success: true,
       data: cheatDay,
+      cheatDay: { caloriesToday, ceiling: eligibility.ceiling, overCeiling: caloriesToday > eligibility.ceiling },
       message: 'Cheat day logged successfully'
     });
   } catch (error) {
@@ -237,6 +261,12 @@ export const updateCheatDay = async (req: Request, res: Response): Promise<void>
       imageUrl = `${baseUrl}${relativePath}`;
     }
 
+    const tooBig = entryTooBig(nutrient(calories, true));
+    if (tooBig) {
+      res.status(400).json({ success: false, code: 'CHEAT_ENTRY_TOO_BIG', message: tooBig });
+      return;
+    }
+
     const updateData: any = {};
     if (foodName !== undefined) updateData.foodName = foodName;
     if (imageUrl !== undefined) updateData.image = imageUrl;
@@ -244,6 +274,12 @@ export const updateCheatDay = async (req: Request, res: Response): Promise<void>
     if (portionSize !== undefined) updateData.portionSize = portionSize;
     for (const [field, value] of Object.entries({ calories: nutrient(calories, true), protein: nutrient(protein), carbs: nutrient(carbs), fat: nutrient(fat) })) {
       if (value !== undefined) updateData[field] = value;
+    }
+
+    const tooBigEdit = entryTooBig(updateData.calories);
+    if (tooBigEdit) {
+      res.status(400).json({ success: false, code: 'CHEAT_ENTRY_TOO_BIG', message: tooBigEdit });
+      return;
     }
 
     const cheatDay = await prisma.cheatDay.update({
@@ -260,9 +296,13 @@ export const updateCheatDay = async (req: Request, res: Response): Promise<void>
       }
     });
 
+    // An edit can take the day over its ceiling too; the app says so, as it does when logging.
+    const editedDay = cheatDay.date ? cheatDay.date.toISOString().slice(0, 10) : cheatDay.loggedAt?.toISOString().slice(0, 10);
+    const dayState = editedDay && cheatDay.userId ? await cheatDayEligibility(cheatDay.userId, editedDay) : null;
     res.status(200).json({
       success: true,
       data: cheatDay,
+      ...(dayState ? { cheatDay: { caloriesToday: dayState.caloriesToday, ceiling: dayState.ceiling, overCeiling: dayState.caloriesToday > dayState.ceiling } } : {}),
       message: 'Cheat day updated successfully'
     });
   } catch (error) {

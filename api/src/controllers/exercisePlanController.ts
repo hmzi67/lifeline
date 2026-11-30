@@ -1,11 +1,12 @@
-import { byFitnessLevel } from '../utils/planLevel.js';
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
 import { canSee, FILLED_EXERCISE_PLANS, isAdminViewer, listedExercisePlans } from '../utils/contentStatus.js';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
-import { limitationNotes, limitationsOf, plansForLimitations } from '../utils/planLimitations.js';
+import { limitationNotes, userLimitationsOf } from '../utils/planLimitations.js';
+import { rankPlansFor } from '../utils/planRanking.js';
+import { userBmiBand } from '../utils/bmiBand.js';
 import { parsePlanGender, planGenderWhere, userGenderKey } from '../utils/planGender.js';
 
 /** The signed-in app user's id; null for admins, guests and bad tokens. */
@@ -20,41 +21,76 @@ const appUserId = (req: Request): string | null => {
   }
 };
 
-const userLimitations = async (userId: string | null): Promise<string[]> => {
-  if (!userId) return [];
-  const questionnaire = await prisma.questionnaire.findFirst({ where: { userId }, select: { physicalLimitations: true } });
-  return limitationsOf(questionnaire?.physicalLimitations);
+/** The onboarding answers plan lists are matched to. */
+const VIEWER_ANSWERS = {
+  goal: true,
+  gender: true,
+  fitnessLevel: true,
+  physicalLimitations: true,
+  bodyFocusArea: true,
+  weight: true,
+  weightUnit: true,
+  height: true,
+  heightUnit: true,
+} as const;
+
+const viewerAnswers = async (userId: string | null) =>
+  userId ? prisma.questionnaire.findFirst({ where: { userId }, select: VIEWER_ANSWERS }) : null;
+
+type ViewerAnswers = Awaited<ReturnType<typeof viewerAnswers>>;
+
+/** Goals an exercise plan can be for. The others (modify_diet, intermittent_fasting) are about diet. */
+const EXERCISE_GOALS = new Set(['weight_loss', 'weight_gain', 'build_muscle', 'manage_stress']);
+
+/** The user's goal when it is one exercise plans are made for; null for diet-only goals and none. */
+const exerciseGoalOf = (answers: ViewerAnswers) => {
+  const goal = userGoalKey(answers?.goal);
+  return goal && EXERCISE_GOALS.has(goal) ? goal : null;
 };
 
 /**
- * For a signed-in app user: plans for their goal (or with no goal) and for their gender (or for
- * everyone), plus plans the user has started. Nothing is filtered for admins, guests, users
- * without a known goal or gender, or when no published plan would be left.
+ * For a signed-in app user: plans for their exercise goal (or with no goal) and for their gender
+ * (or for everyone), plus plans the user has started. When no published plan fits both, gender
+ * alone; when none fits that either, everything. A diet-only goal is no exercise goal: those users
+ * are filtered by gender only (the ranking puts plans without a goal first). Nothing is filtered
+ * for admins, guests, or users without a known goal or gender.
  */
-const goalFilterFor = async (req: Request) => {
-  const userId = appUserId(req);
+const goalFilterFor = async (userId: string | null, answers: ViewerAnswers) => {
   if (!userId) return {};
 
-  const questionnaire = await prisma.questionnaire.findFirst({ where: { userId }, select: { goal: true, gender: true } });
-  const goal = userGoalKey(questionnaire?.goal);
-  const gender = userGenderKey(questionnaire?.gender);
+  const goal = exerciseGoalOf(answers);
+  const gender = userGenderKey(answers?.gender);
   const forGoal = goal ? { OR: [{ goal }, { goal: null }] } : null;
   const forGender = gender ? planGenderWhere(gender) : null;
-  // One of them keeps its plain form; both must hold together.
-  const forUser = forGoal && forGender ? { AND: [forGoal, forGender] } : forGoal ?? forGender;
-  if (!forUser) return {};
-  if (!(await prisma.exercisePlan.count({ where: { ...FILLED_EXERCISE_PLANS, ...forUser } }))) return {};
+  // Tried in turn; one of them keeps its plain form, and with both they must hold together.
+  const steps = [forGoal && forGender ? { AND: [forGoal, forGender] } : forGoal, forGender].filter(
+    (step): step is NonNullable<typeof step> => !!step,
+  );
 
+  for (const forUser of steps) {
+    if (!(await prisma.exercisePlan.count({ where: { ...FILLED_EXERCISE_PLANS, ...forUser } }))) continue;
+    const started = await startedPlanIds(userId);
+    const startedPlans = { id: { in: started } };
+    return { OR: 'AND' in forUser ? [forUser, startedPlans] : [...forUser.OR, startedPlans] };
+  }
+  return {};
+};
+
+const startedPlanIds = async (userId: string | null): Promise<string[]> => {
+  if (!userId) return [];
   const started = await prisma.userActiveExercisePlan.findMany({ where: { userId }, select: { planId: true } });
-  const startedPlans = { id: { in: started.map((s) => s.planId) } };
-  return { OR: 'AND' in forUser ? [forUser, startedPlans] : [...forUser.OR, startedPlans] };
+  return started.map((s) => s.planId);
 };
 
 // Get all exercise plans
 export const getAllExercisePlans = async (req: Request, res: Response): Promise<void> => {
   try {
+    const userId = appUserId(req);
+    const answers = await viewerAnswers(userId);
+    // shortcut: plans are ranked within the page (100 by default, ordered by id), not across the
+    // whole catalog; with more published plans than one page, rank in the database or read them all.
     const exercisePlansPage = await prisma.exercisePlan.findMany({
-      where: { ...listedExercisePlans(req), ...(await goalFilterFor(req)) },
+      where: { ...listedExercisePlans(req), ...(await goalFilterFor(userId, answers)) },
       ...cursorArgs(req.query),
       orderBy: { id: 'asc' },
       include: {
@@ -73,20 +109,23 @@ export const getAllExercisePlans = async (req: Request, res: Response): Promise<
     });
     const { items: exercisePlans, nextCursor } = cursorPage(exercisePlansPage, req.query);
 
-    // Plans that suit the user's physical limitations, the most suitable first.
-    const userId = appUserId(req);
-    const limitations = await userLimitations(userId);
-    const started = limitations.length
-      ? await prisma.userActiveExercisePlan.findMany({ where: { userId: userId! }, select: { planId: true } })
-      : [];
-
-    // Plans at the user's fitness level first; a beginner sees advanced plans last.
-    const fitness = userId ? await prisma.questionnaire.findFirst({ where: { userId }, select: { fitnessLevel: true } }) : null;
-    const forLevel = byFitnessLevel(exercisePlans, fitness?.fitnessLevel);
+    // Ranked for the user (utils/planRanking): limitations, goal, fitness level, focus areas.
+    const limitations = userLimitationsOf(answers);
+    const ranked = userId
+      ? rankPlansFor(exercisePlans, {
+          fitnessLevel: answers?.fitnessLevel,
+          focusAreas: answers?.bodyFocusArea,
+          preferNoGoal: !exerciseGoalOf(answers),
+          goal: userGoalKey(answers?.goal),
+          underweight: userBmiBand(answers) === 'underweight',
+          limitations,
+          startedIds: limitations.length ? await startedPlanIds(userId) : [],
+        })
+      : exercisePlans;
 
     res.status(200).json({
       success: true,
-      data: plansForLimitations(forLevel, limitations, started.map((s) => s.planId)),
+      data: ranked,
       nextCursor,
       message: 'Exercise plans retrieved successfully'
     });
@@ -134,7 +173,7 @@ export const getExercisePlanById = async (req: Request, res: Response): Promise<
       return;
     }
 
-    const limitations = await userLimitations(appUserId(req));
+    const limitations = userLimitationsOf(await viewerAnswers(appUserId(req)));
 
     res.status(200).json({
       success: true,

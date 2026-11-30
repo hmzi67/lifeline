@@ -27,7 +27,8 @@ export type ExercisePlanDraft = {
   description: string;
   weeks: { weekNumber: number; days: { dayOfWeek: string; exercises: ExerciseRow[] }[] }[];
 };
-export type KnownExercise = { id: string; name: string | null; difficulty: string | null; tags?: ExerciseTags | null };
+/** `met` and `purpose` are optional: older callers and tests have only the name and level. */
+export type KnownExercise = { id: string; name: string | null; difficulty: string | null; tags?: ExerciseTags | null; purpose?: string | null; met?: number | null };
 
 /** The batch's yes/no rules, checked by code against each exercise's labels. */
 export type ExerciseRules = { noFloorExercises?: boolean; lowImpactOnly?: boolean; bodyweightOnly?: boolean };
@@ -51,15 +52,64 @@ export const sessionBand = (minutesPerSession: number) => ({
 
 const LEVEL_RANK: Record<string, number> = { beginner: 1, intermediate: 2, advanced: 3 };
 
-export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, known: Map<string, KnownExercise>): CheckResult => {
+/** A beginner's limits (owner decision, Nov 2026). */
+export const BEGINNER_MAX_SETS = 4;
+export const BEGINNER_MAX_REPS = 20;
+/** MET at or above this is a high-intensity move (burpees are about 8); a beginner day has at most one. */
+export const HIGH_INTENSITY_MET = 8;
+
+/** Words in an exercise's name or purpose that mark it as a warm-up. */
+const WARM_UP_WORDS = /warm|mobility|stretch|march|circle|loosen|jog in place|walk in place|cat.?cow|neck roll|shoulder roll|ankle roll/i;
+/** A warm-up by its words, or a gentle move (MET 4 or less) when its MET is known. */
+export const isWarmUp = (exercise: Pick<KnownExercise, 'name' | 'purpose' | 'met'>) =>
+  WARM_UP_WORDS.test(`${exercise.name ?? ''} ${exercise.purpose ?? ''}`) || (typeof exercise.met === 'number' && exercise.met > 0 && exercise.met <= 4);
+
+/**
+ * Reps as a number ("12"), a range ("8-12"), either one "each side" or "per leg". Returns the
+ * highest count, or null when it isn't a count at all ("AMRAP", "to failure", "max").
+ */
+export const repsCount = (reps: string | null | undefined): number | null => {
+  const text = String(reps ?? '').trim().toLowerCase();
+  if (!text || /amrap|fail|max|as many/.test(text)) return null;
+  const match = text.match(/^(\d+)(?:\s*(?:-|–|to)\s*(\d+))?(?:\s*reps?)?(?:\s*(?:each|per|a)\s+(?:side|leg|arm|direction|way))?$/);
+  if (!match) return null;
+  return Math.max(Number(match[1]), Number(match[2] ?? 0));
+};
+
+/** Names that put an exercise on the floor or make it high impact, for exercises with no labels yet. */
+const FLOOR_NAME = /plank|crunch|push.?up|press.?up|bridge|lying|supine|prone|mountain climber|sit.?up|dead bug|bird.?dog|leg raise|superman/i;
+const STANDING_VARIANT = /wall|incline|standing|chair/i;
+const HIGH_IMPACT_NAME = /jump|burpee|sprint|skip|\bhop|plyo|tuck/i;
+const EQUIPMENT_NAME = /dumbbell|kettlebell|barbell|band\b|cable|machine|weighted|medicine ball|pull.?up|chin.?up|bench press/i;
+
+/** Labels guessed from the name alone, so a rule is never skipped for an exercise without labels. */
+export const guessTagsFromName = (name: string | null | undefined): ExerciseTags => {
+  const text = String(name ?? '');
+  const equipment = text.match(EQUIPMENT_NAME)?.[0];
+  return {
+    position: FLOOR_NAME.test(text) && !STANDING_VARIANT.test(text) ? 'floor' : 'standing',
+    impact: HIGH_IMPACT_NAME.test(text) ? 'high' : 'low',
+    equipment: equipment ? [equipment.toLowerCase()] : [],
+  };
+};
+
+/** Every check, with the ones that keep users safe listed again under `safety` (publishing is refused on those). */
+const runExerciseChecks = (spec: ExerciseSpec, plan: ExercisePlanDraft, known: Map<string, KnownExercise>) => {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const safety: string[] = [];
+  const unsafe = (message: string) => {
+    errors.push(message);
+    safety.push(message);
+  };
+  const beginner = spec.level === 'beginner';
 
   if (!plan.name?.trim() || plan.name.length > 100) errors.push('The plan needs a name of at most 100 characters.');
   if (!plan.description?.trim()) errors.push('The plan needs a description.');
   const hasRules = !!(spec.noFloorExercises || spec.lowImpactOnly || spec.bodyweightOnly);
   const ruleBreaks = new Set<string>();
-  const unlabelled = new Set<string>();
+  const guessed = new Set<string>();
+  const tooHard = new Set<string>();
 
   const weekNumbers = plan.weeks.map((w) => w.weekNumber).sort((a, b) => a - b);
   const expected = Array.from({ length: spec.weeks }, (_, i) => i + 1);
@@ -68,6 +118,10 @@ export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, k
   for (const week of plan.weeks) {
     const label = `Week ${week.weekNumber}`;
     if (week.days.length !== spec.daysPerWeek) errors.push(`${label} must have ${spec.daysPerWeek} workout days (has ${week.days.length}).`);
+    // Every plan keeps at least one rest day a week (owner decision).
+    if (week.days.length >= 7 || new Set(week.days.map((d) => d.dayOfWeek)).size >= 7) {
+      unsafe(`${label} has a workout every day. Keep at least one rest day a week.`);
+    }
     const seenDays = new Set<string>();
     for (const day of week.days) {
       const where = `${label} ${day.dayOfWeek}`;
@@ -76,8 +130,14 @@ export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, k
       seenDays.add(day.dayOfWeek);
       if (day.exercises.length < 3 || day.exercises.length > 10) errors.push(`${where}: use 3 to 10 exercises (has ${day.exercises.length}).`);
 
+      const first = day.exercises[0] ? known.get(day.exercises[0].exerciseId) : undefined;
+      if (first && !isWarmUp(first)) {
+        unsafe(`${where}: start the day with a warm-up or mobility exercise (like marching in place, arm circles or a gentle stretch), not "${first.name}".`);
+      }
+
       let minutes = 0;
       const seenExercises = new Set<string>();
+      const intense: string[] = [];
       for (const row of day.exercises) {
         const exercise = known.get(row.exerciseId);
         if (!exercise) {
@@ -86,7 +146,15 @@ export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, k
         }
         if (seenExercises.has(row.exerciseId)) errors.push(`${where}: "${exercise.name}" is used twice on the same day.`);
         seenExercises.add(row.exerciseId);
-        if (!Number.isInteger(row.sets) || row.sets < 1 || row.sets > 6) errors.push(`${where}: "${exercise.name}" needs 1 to 6 sets.`);
+        if (!Number.isInteger(row.sets) || row.sets < 1 || row.sets > 6) unsafe(`${where}: "${exercise.name}" needs 1 to 6 sets.`);
+        else if (beginner && row.sets > BEGINNER_MAX_SETS) unsafe(`${where}: "${exercise.name}" has ${row.sets} sets; a beginner plan uses at most ${BEGINNER_MAX_SETS}.`);
+        // A hold or timed set ("30 sec", "hold 30s") isn't a rep count; its time is checked below.
+        const timedReps = /\d+\s*(s|sec|secs|seconds?|min|mins|minutes?)\b/i.test(String(row.reps ?? ''));
+        if (beginner && row.reps != null && String(row.reps).trim() && !timedReps) {
+          const count = repsCount(row.reps);
+          if (count == null) unsafe(`${where}: "${exercise.name}" reps "${row.reps}" must be a number like "12" or "8-12" for beginners (no "AMRAP", "to failure" or "max").`);
+          else if (count > BEGINNER_MAX_REPS) unsafe(`${where}: "${exercise.name}" has ${count} reps; a beginner plan uses at most ${BEGINNER_MAX_REPS}.`);
+        }
         const perSet = durationMinutes(row.duration);
         if (perSet == null || perSet <= 0 || perSet > 30) {
           errors.push(`${where}: "${exercise.name}" duration "${row.duration}" must look like "45 sec" or "2 min" (per set, at most 30 min).`);
@@ -95,21 +163,27 @@ export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, k
         }
         const planRank = LEVEL_RANK[spec.level] ?? 2;
         const exerciseRank = LEVEL_RANK[String(exercise.difficulty ?? '').toLowerCase()];
-        if (exerciseRank && exerciseRank > planRank + 1) warnings.push(`${where}: "${exercise.name}" is ${exercise.difficulty} in a ${spec.level} plan.`);
+        if (exerciseRank && exerciseRank > planRank + 1) {
+          tooHard.add(`"${exercise.name}" is ${exercise.difficulty}, too hard for a ${spec.level} plan. Replace it everywhere with an easier exercise.`);
+        }
+        if (typeof exercise.met === 'number' && exercise.met >= HIGH_INTENSITY_MET) intense.push(String(exercise.name));
         if (hasRules) {
-          if (!exercise.tags) unlabelled.add(String(exercise.name));
-          else {
-            if (spec.noFloorExercises && exercise.tags.position === 'floor') {
-              ruleBreaks.add(`"${exercise.name}" is done on the floor, but this plan allows no floor exercises. Replace it everywhere with a standing or seated exercise.`);
-            }
-            if (spec.lowImpactOnly && exercise.tags.impact === 'high') {
-              ruleBreaks.add(`"${exercise.name}" is high impact (jumping or running), but this plan is low impact only. Replace it everywhere with a low-impact exercise.`);
-            }
-            if (spec.bodyweightOnly && exercise.tags.equipment.length) {
-              ruleBreaks.add(`"${exercise.name}" needs equipment (${exercise.tags.equipment.join(', ')}), but this plan is bodyweight only. Replace it everywhere with a bodyweight exercise.`);
-            }
+          // No labels yet: the name decides, so a rule is never skipped.
+          const tags = exercise.tags ?? guessTagsFromName(exercise.name);
+          if (!exercise.tags) guessed.add(String(exercise.name));
+          if (spec.noFloorExercises && tags.position === 'floor') {
+            ruleBreaks.add(`"${exercise.name}" is done on the floor, but this plan allows no floor exercises. Replace it everywhere with a standing or seated exercise.`);
+          }
+          if (spec.lowImpactOnly && tags.impact === 'high') {
+            ruleBreaks.add(`"${exercise.name}" is high impact (jumping or running), but this plan is low impact only. Replace it everywhere with a low-impact exercise.`);
+          }
+          if (spec.bodyweightOnly && tags.equipment.length) {
+            ruleBreaks.add(`"${exercise.name}" needs equipment (${tags.equipment.join(', ')}), but this plan is bodyweight only. Replace it everywhere with a bodyweight exercise.`);
           }
         }
+      }
+      if (beginner && intense.length > 1) {
+        unsafe(`${where} has ${intense.length} high-intensity exercises (${intense.join(', ')}); a beginner day has at most one. Swap the others for gentler ones.`);
       }
       const { floor, low, high } = sessionBand(spec.minutesPerSession);
       // Compare the same rounded number the message shows, so "15 min" never fails a 15 min minimum.
@@ -132,15 +206,34 @@ export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, k
   }
 
   // One line per exercise, not one per day it appears on.
-  errors.push(...ruleBreaks);
-  if (unlabelled.size) warnings.push(`These exercises have no labels yet, so the plan's rules couldn't be checked for them: ${[...unlabelled].join(', ')}.`);
+  for (const message of [...tooHard, ...ruleBreaks]) unsafe(message);
+  if (guessed.size) warnings.push(`These exercises have no labels yet, so the plan's rules were checked from their names only: ${[...guessed].join(', ')}.`);
 
   const fingerprint = (week: ExercisePlanDraft['weeks'][number]) =>
     JSON.stringify(week.days.map((d) => d.exercises.map((e) => [e.exerciseId, e.sets, e.reps ?? '', e.duration])));
   const prints = plan.weeks.map(fingerprint);
   if (prints.length > 1 && new Set(prints).size === 1) warnings.push('Every week is identical; later weeks should progress (more sets, time or harder variations).');
 
+  return { errors, warnings, safety };
+};
+
+export const checkExercisePlan = (spec: ExerciseSpec, plan: ExercisePlanDraft, known: Map<string, KnownExercise>): CheckResult => {
+  const { errors, warnings } = runExerciseChecks(spec, plan, known);
   return { errors, warnings };
+};
+
+/** Only the checks that keep users safe (rest day, beginner limits, warm-up, the batch's rules). */
+export const exerciseSafetyProblems = (spec: ExerciseSpec, plan: ExercisePlanDraft, known: Map<string, KnownExercise>) =>
+  runExerciseChecks(spec, plan, known).safety;
+
+/**
+ * A duration as saved for the app. The generator reads "2 min" as per set, but the app's timer and
+ * calories read minutes as the whole exercise, so with more than one set it is written in seconds.
+ */
+export const durationForApp = (duration: string, sets: number) => {
+  const minutes = durationMinutes(duration);
+  if (minutes == null || sets <= 1 || /^\s*\d+(?:\.\d+)?\s*s/i.test(duration)) return duration;
+  return `${Math.round(minutes * 60)} sec`;
 };
 
 // ---------------------------------------------------------------- diet plans

@@ -2,6 +2,8 @@
  * Exercises to leave out or take care with for the physical limitations picked in onboarding.
  * General caution for a plan list, not medical advice. "None" restricts nothing.
  */
+import { userBmiBand } from './bmiBand.js';
+
 type ExerciseFacts = { name?: string | null; met?: unknown; tags?: unknown };
 
 const HIGH_IMPACT = /\b(burpees?|jump\w*|jacks?|hops?|high knees?|skaters?|sprints?|run|running|jog\w*|skipping|plyo\w*|mountain climbers?|butt kicks?)\b/i;
@@ -36,6 +38,18 @@ const RULES: { label: string; matches: RegExp; avoid: (exercise: ExerciseFacts) 
 /** The user's limitations that restrict exercise, from the stored answer ("Back Pain, Asthma"). */
 export const limitationsOf = (answer: string | null | undefined): string[] =>
   RULES.filter((rule) => rule.matches.test(answer ?? '')).map((rule) => rule.label);
+
+type LimitationAnswers = Parameters<typeof userBmiBand>[0] & { physicalLimitations?: string | null };
+
+/**
+ * The limitations to plan around: the ones picked in onboarding, plus Obesity when the user's
+ * weight and height give an obese BMI (30 or more) though they didn't pick it.
+ */
+export const userLimitationsOf = (answers: LimitationAnswers | null | undefined): string[] => {
+  const picked = limitationsOf(answers?.physicalLimitations);
+  if (picked.includes('Obesity') || userBmiBand(answers) !== 'obese') return picked;
+  return RULES.filter((rule) => picked.includes(rule.label) || rule.label === 'Obesity').map((rule) => rule.label);
+};
 
 type PlanLike = {
   exercisePlanWeeks?: { exercisePlanSchedule?: { exercise?: ExerciseFacts | null }[] }[];

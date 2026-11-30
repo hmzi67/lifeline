@@ -10,7 +10,13 @@ jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(() => mockPrisma) }))
 jest.mock('../src/config/database', () => ({ prisma: mockPrisma }));
 jest.mock('../src/services/cheatDayEligibility', () => ({
   cheatDayEligibility: (...args: unknown[]) => mockEligibility(...args),
+  // The date check is real; the tests' dates are within a day of the faked clock.
+  cheatDayDate: jest.requireActual('../src/services/cheatDayEligibility').cheatDayDate,
+  MAX_CHEAT_ENTRY_KCAL: 5000,
 }));
+
+beforeAll(() => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }).setSystemTime(new Date('2026-11-29T10:00:00Z')));
+afterAll(() => jest.useRealTimers());
 
 const { logCheatDay } = require('../src/controllers/cheatDayController') as typeof import('../src/controllers/cheatDayController');
 

@@ -72,6 +72,11 @@ export const PLAN_GENDERS = ['all', 'female', 'male'] as const;
 /** Who a plan is for, as the model reads it. */
 export const genderText = (gender: string | undefined) => (gender === 'female' ? 'women' : gender === 'male' ? 'men' : 'anyone, men and women');
 
+/** A diet plan's free (cheat) day comes every this many plan days (owner decision). */
+export const FREE_DAY_EVERY = 7;
+/** A diet batch's weekly free day: on unless the admin turned it off (batches made before the choice get it too). */
+export const hasFreeDay = (spec: Record<string, unknown>) => spec.freeDay !== false;
+
 /** How long an AI diet plan runs; its menu (the batch's `days`) repeats over it in the app. */
 export const PLAN_LENGTH_DAYS = 28;
 
@@ -103,7 +108,20 @@ export type ExerciseTags = { position: (typeof EXERCISE_POSITIONS)[number]; impa
 export type PendingMedia = Record<string, { image?: string; videoUrl?: string }>;
 export type NutritionSource = { ingredient: string; usdaMatch: string; kcalPer100g: number };
 /** openProblems: checks a diet plan still fails; it was saved anyway so single meals can be made again. */
-export type ReviewData = { pendingMedia?: PendingMedia; nutritionSources?: NutritionSource[]; suggestions?: string[]; openProblems?: string[] };
+/**
+ * missingPictures: meals or exercises that had no picture after the picture step (missingCover: the
+ * plan had no cover). coachIssues: the coach review's must-fix items an exercise plan still has;
+ * it can't be published until a new version (Retry or Apply ideas) fixes them.
+ */
+export type ReviewData = {
+  pendingMedia?: PendingMedia;
+  nutritionSources?: NutritionSource[];
+  suggestions?: string[];
+  openProblems?: string[];
+  missingPictures?: string[];
+  missingCover?: boolean;
+  coachIssues?: string[];
+};
 
 /** Heading of the still-failing checks in a job's message; the list under it is rewritten when a meal is made again. */
 export const OPEN_PROBLEMS_HEADING = 'Saved, but these checks still fail. Open the plan and press "Make this meal again" on a meal of each day listed:';

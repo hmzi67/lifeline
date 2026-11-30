@@ -47,6 +47,49 @@ describe('food log', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  describe('the day an entry is for', () => {
+    const dayFromToday = (offset: number) => new Date(Date.now() + offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const logOn = async (date: string) => {
+      mockPrisma.foodLog.create.mockImplementation(async ({ data }: any) => ({ id: 'f1', ...data }));
+      const res = createResponse();
+      await createFoodLog(asUser({ body: { date, name: 'Roti', calories: 120, source: 'scan' } }), res);
+      return res;
+    };
+
+    it('refuses a day that is not on the calendar', async () => {
+      const res = await logOn('2026-02-30');
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toMatch(/doesn't exist/);
+      expect(mockPrisma.foodLog.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses days more than one day ahead or over a year back', async () => {
+      for (const date of [dayFromToday(2), dayFromToday(-367)]) {
+        const res = await logOn(date);
+        expect(res.statusCode).toBe(400);
+        expect(res.body.message).toMatch(/past year/);
+      }
+      expect(mockPrisma.foodLog.create).not.toHaveBeenCalled();
+    });
+
+    it("accepts tomorrow (a user ahead of the server's time zone), today and a year back", async () => {
+      for (const date of [dayFromToday(1), dayFromToday(0), dayFromToday(-366), dayFromToday(-1)]) {
+        expect((await logOn(date)).statusCode).toBe(201);
+      }
+    });
+
+    it('reads a leap day as a real day', async () => {
+      const { getFoodLogs } = require('../src/controllers/foodLogController') as typeof import('../src/controllers/foodLogController');
+      mockPrisma.foodLog.findMany.mockResolvedValue([]);
+      const leap = createResponse();
+      await getFoodLogs(asUser({ query: { date: '2024-02-29' } }), leap);
+      expect(leap.statusCode).toBe(200);
+      const notADay = createResponse();
+      await getFoodLogs(asUser({ query: { date: '2025-02-29' } }), notADay);
+      expect(notADay.statusCode).toBe(400);
+    });
+  });
+
   it("only deletes the caller's own entries", async () => {
     mockPrisma.foodLog.deleteMany.mockResolvedValue({ count: 0 });
     const res = createResponse();
@@ -125,11 +168,16 @@ describe('calorie intake', () => {
     // UTC+5: getTimezoneOffset() is -300, so the local day starts at 19:00 UTC the day before.
     await getCaloriesIntake({ ...request, query: { date: '2026-10-22', tzOffset: '-300' } }, res);
 
+    // Entries keep their local day; older ones without it are found by when they were logged.
     expect(mockPrisma.cheatDay.findMany.mock.calls.at(-1)[0].where).toEqual({
       userId: 'user-1',
-      loggedAt: { gte: new Date('2026-10-21T19:00:00.000Z'), lt: new Date('2026-10-22T19:00:00.000Z') },
+      OR: [
+        { date: { gte: new Date('2026-10-22'), lte: new Date('2026-10-22') } },
+        { date: null, loggedAt: { gte: new Date('2026-10-21T19:00:00.000Z'), lt: new Date('2026-10-22T19:00:00.000Z') } },
+      ],
     });
-    expect(res.body.data).toMatchObject({ totalCalories: 820, cheatMealCalories: 820 });
+    // A cheat day: the day's limit is its ceiling (no answers on file: 2000 kcal steady + 25%).
+    expect(res.body.data).toMatchObject({ totalCalories: 820, cheatMealCalories: 820, calorieLimit: 2500, cheatDay: { ceiling: 2500 } });
     expect(res.body.data.macros).toEqual({ protein: 34, carbs: 92, fat: 36 });
   });
 

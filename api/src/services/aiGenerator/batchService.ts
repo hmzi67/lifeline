@@ -18,6 +18,9 @@ import {
   PLAN_GENDERS,
 } from './constants.js';
 import type { ReviewData } from './constants.js';
+import { readTags } from './exerciseTools.js';
+import { exerciseSafetyProblems } from './validate.js';
+import type { ExercisePlanDraft, ExerciseSpec, KnownExercise } from './validate.js';
 
 const brief = z.string().trim().max(2000).optional();
 
@@ -39,6 +42,8 @@ const dietSettings = z
     /** Length of the menu; it repeats in the app. */
     days: z.number().int().min(1).max(14).default(7),
     mealsPerDay: z.number().int().min(3).max(6).default(4),
+    /** Every 7th plan day is the user's free (cheat) day, with the app's usual calorie ceiling. */
+    freeDay: z.boolean().default(true),
     cuisine: z.string().trim().max(50).optional(),
     brief,
   })
@@ -175,6 +180,9 @@ export const publishBatch = async (batchId: string, kind: string, planIds?: stri
       return { plans: ids.length, exercises: 0 };
     }
 
+    const safety = await exercisePlanProblemLines(tx, batchId, ids);
+    if (safety.length) throw new PublishProblemError(safety);
+
     const exercises = await tx.exercise.updateMany({
       where: {
         status: CONTENT_STATUS.draft,
@@ -186,6 +194,66 @@ export const publishBatch = async (batchId: string, kind: string, planIds?: stri
     const pictures = await applyPendingMedia(tx, batchId, ids);
     return { plans: ids.length, exercises: exercises.count, pictures };
   });
+
+/**
+ * Why exercise plans can't go live yet, one line each, in words for an admin: the safety checks
+ * run again on the plan as it is now (an admin may have edited it), and the coach review's
+ * must-fix items that no newer version fixed.
+ */
+export const exercisePlanProblemLines = async (tx: Prisma.TransactionClient, batchId: string, ids: string[]): Promise<string[]> => {
+  const [plans, jobs] = await Promise.all([
+    tx.exercisePlan.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        exercisePlanWeeks: {
+          orderBy: { weekNumber: 'asc' },
+          select: { weekNumber: true, exercisePlanSchedule: { orderBy: { orderIndex: 'asc' }, select: { exerciseId: true, dayOfWeek: true, sets: true, reps: true, duration: true } } },
+        },
+      },
+    }),
+    tx.aiGenerationJob.findMany({ where: { batchId, resultPlanId: { in: ids } }, select: { resultPlanId: true, status: true, spec: true, reviewData: true } }),
+  ]);
+  const exerciseIds = [...new Set(plans.flatMap((plan) => plan.exercisePlanWeeks.flatMap((week) => week.exercisePlanSchedule.map((row) => row.exerciseId))))];
+  const rows = exerciseIds.length
+    ? await tx.exercise.findMany({ where: { id: { in: exerciseIds } }, select: { id: true, name: true, difficulty: true, purpose: true, met: true, tags: true } })
+    : [];
+  const known = new Map<string, KnownExercise>(
+    rows.map((row) => [row.id, { ...row, tags: readTags(row.tags, row.name), met: row.met == null ? null : Number(row.met) }]),
+  );
+  const lines: string[] = [];
+  for (const plan of plans) {
+    const job = jobs.find((j) => j.resultPlanId === plan.id);
+    const name = plan.name ?? 'This plan';
+    const review = (job?.reviewData ?? {}) as ReviewData;
+    if (job?.status === JOB_STATUS.needsAttention && review.coachIssues?.length) {
+      lines.push(`"${name}": the coach review found something to fix first (${review.coachIssues.join(' ')}). Press "Apply ideas" or "Retry" to make a fixed version.`);
+    }
+    const spec = (job?.spec ?? null) as unknown as ExerciseSpec | null;
+    if (!spec?.level) continue;
+    const draft: ExercisePlanDraft = {
+      name,
+      description: plan.description ?? '',
+      weeks: plan.exercisePlanWeeks.map((week) => {
+        const days = new Map<string, ExercisePlanDraft['weeks'][number]['days'][number]>();
+        for (const row of week.exercisePlanSchedule) {
+          const day = days.get(row.dayOfWeek) ?? { dayOfWeek: row.dayOfWeek, exercises: [] };
+          day.exercises.push({ exerciseId: row.exerciseId, sets: row.sets ?? 1, reps: row.reps, duration: row.duration ?? '' });
+          days.set(row.dayOfWeek, day);
+        }
+        return { weekNumber: week.weekNumber, days: [...days.values()] };
+      }),
+    };
+    const problems = [...new Set(exerciseSafetyProblems(spec, draft, known))];
+    if (problems.length) {
+      const shown = problems.slice(0, 3).join(' ');
+      lines.push(`"${name}" is not safe to publish yet: ${shown}${problems.length > 3 ? ` (and ${problems.length - 3} more)` : ''}`);
+    }
+  }
+  return lines;
+};
 
 /** Deletes draft plans with their days/meals or weeks/workouts (children first). */
 const deleteDraftPlans = async (tx: Prisma.TransactionClient, kind: string, ids: string[]) => {

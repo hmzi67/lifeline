@@ -3,7 +3,7 @@ import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
 import type { ToolDefinition } from './openai.js';
 import { EXERCISE_IMPACTS, EXERCISE_POSITIONS, ExerciseTags } from './constants.js';
-import { checkExercisePlan, ExercisePlanDraft, ExerciseSpec, KnownExercise, WEEKDAYS } from './validate.js';
+import { checkExercisePlan, durationForApp, ExercisePlanDraft, ExerciseSpec, HIGH_INTENSITY_MET, KnownExercise, WEEKDAYS } from './validate.js';
 import type { AgentState, ToolResult } from './agentTypes.js';
 import { durationSeconds, exerciseKcal } from '../../utils/exerciseCalories.js';
 
@@ -195,8 +195,8 @@ export const exerciseToolDefinitions: ToolDefinition[] = [
 /** Every exercise (drafts included), keyed by id; loaded once per job and kept up to date. */
 export const library = async (state: AgentState): Promise<Map<string, KnownExercise & { purpose: string | null }>> => {
   if (!state.exerciseLibrary) {
-    const rows = await prisma.exercise.findMany({ select: { id: true, name: true, difficulty: true, purpose: true, tags: true } });
-    state.exerciseLibrary = new Map(rows.map((row) => [row.id, { ...row, tags: readTags(row.tags, row.name) }]));
+    const rows = await prisma.exercise.findMany({ select: { id: true, name: true, difficulty: true, purpose: true, tags: true, met: true } });
+    state.exerciseLibrary = new Map(rows.map((row) => [row.id, { ...row, tags: readTags(row.tags, row.name), met: row.met == null ? null : Number(row.met) }]));
   }
   return state.exerciseLibrary;
 };
@@ -218,7 +218,7 @@ export const existingPlanNames = async (state: AgentState, kind: 'exercise' | 'd
 export const exerciseCatalogText = async (state: AgentState) =>
   [...(await library(state)).values()]
     .slice(0, 300)
-    .map((e) => `${e.id} | ${e.name} | ${e.difficulty ?? '-'} | ${e.purpose ?? '-'} | ${tagsText(e.tags)}`)
+    .map((e) => `${e.id} | ${e.name} | ${e.difficulty ?? '-'} | ${e.purpose ?? '-'} | ${tagsText(e.tags)}${(e.met ?? 0) >= HIGH_INTENSITY_MET ? ' | high intensity' : ''}`)
     .join('\n');
 
 export const runExerciseTool = async (state: AgentState, name: string, args: unknown): Promise<ToolResult> => {
@@ -262,7 +262,7 @@ export const runExerciseTool = async (state: AgentState, name: string, args: unk
       },
       select: { id: true, name: true, difficulty: true, purpose: true },
     });
-    all.set(created.id, { ...created, tags: { position: input.position, impact: input.impact, equipment: input.equipment } });
+    all.set(created.id, { ...created, met: input.met, tags: { position: input.position, impact: input.impact, equipment: input.equipment } });
     state.createdExerciseIds.push(created.id);
     return { result: { id: created.id, name: created.name, alreadyExisted: false }, summary: `created "${created.name}"` };
   }
@@ -291,7 +291,16 @@ const writeExercisePlanDraft = async (state: AgentState, plan: ExercisePlanDraft
   return prisma.$transaction(
     async (tx) => {
       // The batch's goal and gender decide who the plan is listed for; none means everyone.
-      const fields = { name: plan.name, description: plan.description, level: spec.level, durationWeeks: plan.weeks.length, goal: spec.goal ?? null, gender: spec.gender ?? null };
+      const fields = {
+        name: plan.name,
+        description: plan.description,
+        level: spec.level,
+        durationWeeks: plan.weeks.length,
+        goal: spec.goal ?? null,
+        gender: spec.gender ?? null,
+        // The app lists a plan under the body areas it trains.
+        focusAreas: spec.focusArea ? [spec.focusArea] : [],
+      };
       let planId = state.planId;
       if (planId) {
         await tx.exercisePlanSchedule.deleteMany({ where: { week: { planId } } });
@@ -310,7 +319,8 @@ const writeExercisePlanDraft = async (state: AgentState, plan: ExercisePlanDraft
               dayOfWeek: day.dayOfWeek,
               sets: row.sets,
               reps: row.reps || null,
-              duration: row.duration,
+              // Per set for us; the app reads minutes as the whole exercise, so several sets are saved in seconds.
+              duration: durationForApp(row.duration, row.sets),
               orderIndex: index + 1,
             })),
           ),

@@ -38,8 +38,12 @@ export interface GenerationJob {
     costUsd: number;
     log: LogEntry[];
     errorMessage: string | null;
-    /** suggestions: the coach review's optional ideas (older jobs only have them in errorMessage). */
-    reviewData?: { suggestions?: string[] } | null;
+    /**
+     * suggestions: the coach review's optional ideas (older jobs only have them in errorMessage).
+     * coachIssues: what the coach review said must be fixed; an exercise plan with these can't be published.
+     * missingPictures / missingCover: meals or exercises (and the cover) that had no picture when the plan was made.
+     */
+    reviewData?: { suggestions?: string[]; coachIssues?: string[]; missingPictures?: string[]; missingCover?: boolean } | null;
     startedAt: string | null;
     finishedAt: string | null;
 }

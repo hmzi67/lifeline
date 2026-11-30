@@ -478,6 +478,114 @@ describe('pictures', () => {
     expect(outcome.message).toMatch(/Pictures stopped early/);
     expect(mockDropJobDraft).not.toHaveBeenCalled();
   });
+
+  const reviewDataSaved = () => mockPrisma.aiGenerationJob.update.mock.calls.map((c: any) => c[0].data.reviewData).find(Boolean);
+
+  it('marks the plan for review and names what still has no picture', async () => {
+    mockPrisma.exercise = {
+      findUnique: jest.fn(async ({ where }: any) => ({ name: where.id, image: null, videoUrl: null, status: 'draft' })),
+      update: jest.fn(async () => ({})),
+      findMany: jest.fn(async () => [
+        { id: 'Squat', name: 'Squat', image: null },
+        { id: 'Lunge', name: 'Lunge', image: 'http://localhost:3000/uploads/image/lunge.jpg' },
+      ]),
+    };
+    mockPrisma.exercisePlan = { update: jest.fn(async () => ({})), findUnique: jest.fn(async () => ({ image: 'http://localhost:3000/uploads/image/cover.jpg' })) };
+    savesPlanWith(['Squat', 'Lunge']);
+    oneSaveThenApproved();
+    // No stock photo shows a squat: it is left empty, never filled with another photo.
+    mockPictureFor.mockResolvedValue({ url: null, costUsd: 0, note: 'No matching stock photo for "squat exercise".' });
+
+    const outcome = await runPlanJob({ ...ctx, batch: { ...ctx.batch, mediaSource: 'stock' } } as any);
+
+    expect(outcome.status).toBe('needs_attention');
+    expect(outcome.message).toMatch(/1 exercise has no picture yet: Squat\. Add them on this page before publishing, or press Retry\./);
+    expect(reviewDataSaved()).toMatchObject({ missingPictures: ['Squat'] });
+    expect(reviewDataSaved().missingCover).toBeUndefined();
+  });
+
+  it('counts a picture held for publishing as a picture', async () => {
+    mockPrisma.exercise = {
+      findUnique: jest.fn(async () => ({ name: 'Squat', image: null, videoUrl: null, status: 'published' })),
+      update: jest.fn(async () => ({})),
+      findMany: jest.fn(async () => [{ id: 'live-squat', name: 'Squat', image: null }]),
+    };
+    mockPrisma.exercisePlan = { update: jest.fn(async () => ({})), findUnique: jest.fn(async () => ({ image: 'http://localhost:3000/uploads/image/new.jpg' })) };
+    savesPlanWith(['live-squat']);
+    oneSaveThenApproved();
+
+    const outcome = await runPlanJob({ ...ctx, batch: { ...ctx.batch, mediaSource: 'ai_generated' } } as any);
+
+    expect(outcome.status).toBe('succeeded');
+    expect(reviewDataSaved().missingPictures).toBeUndefined();
+  });
+
+  it('names the meals of a diet plan that have no picture, and a missing cover', async () => {
+    mockRunDietTool.mockImplementation(async (state: any) => {
+      state.lastCheck = { errors: [], warnings: [] };
+      state.planId = 'diet-1';
+      state.lastPlan = { kind: 'diet', plan: { name: 'Veg', description: 'd', days: [] } };
+      return { result: { saved: true }, summary: 'saved' };
+    });
+    mockChat.mockImplementation(async (options: any) => (options.model === 'critic' ? critic(true) : options.messages.length > 2 ? reply('Saved.') : toolCall('save_diet_plan')));
+    mockPrisma.dietPlanMeal = {
+      findMany: jest.fn(async () => [
+        { id: 'm1', name: 'Daal chawal', image: null, recipe: '' },
+        { id: 'm2', name: 'Daal chawal', image: null, recipe: '' },
+        { id: 'm3', name: 'Aloo paratha', image: 'http://localhost:3000/uploads/image/p.jpg', recipe: '' },
+      ]),
+      updateMany: jest.fn(async () => ({})),
+    };
+    mockPrisma.dietPlan = { update: jest.fn(async () => ({})), findUnique: jest.fn(async () => ({ image: null })) };
+    const dietCtx = { ...ctx, job: { ...ctx.job, spec: { goal: 'weight_loss', dietType: 'Vegetarian', days: 7, mealsPerDay: 4 } }, batch: { ...ctx.batch, kind: 'diet', mediaSource: 'admin_upload' } };
+
+    const outcome = await runPlanJob(dietCtx as any);
+
+    expect(outcome.status).toBe('needs_attention');
+    // The admin uploads pictures in this batch, so a new try would not help.
+    expect(outcome.message).toContain('1 meal has no picture yet: Daal chawal. The plan has no cover picture yet. Add them on this page before publishing.');
+    expect(reviewDataSaved()).toMatchObject({ missingPictures: ['Daal chawal'], missingCover: true });
+  });
+});
+
+describe('safety notes kept for publishing', () => {
+  it("keeps the coach review's open must-fix items of an exercise plan on the job", async () => {
+    saveFailsOnce();
+    mockChat.mockImplementation(async (options: any) => (options.model === 'critic' ? critic(false, ['Jump squats are too explosive for beginners']) : reply('Saved.')));
+    mockChat.mockResolvedValueOnce(toolCall('save_exercise_plan')).mockResolvedValueOnce(toolCall('save_exercise_plan'));
+
+    const outcome = await runPlanJob(ctx as any);
+
+    expect(outcome.status).toBe('needs_attention');
+    const reviewData = mockPrisma.aiGenerationJob.update.mock.calls.map((c: any) => c[0].data.reviewData).find(Boolean);
+    expect(reviewData.coachIssues).toEqual(['Jump squats are too explosive for beginners']);
+  });
+
+  it('tells the model the beginner limits and the warm-up rule', async () => {
+    mockChat.mockResolvedValue(reply('I give up.'));
+    mockRunExerciseTool.mockResolvedValue({ result: {}, summary: 'x' });
+
+    await runPlanJob(ctx as any).catch(() => undefined);
+
+    const [system, brief] = mockChat.mock.calls[0][0].messages.map((message: any) => message.content);
+    expect(system).toMatch(/Start every workout day with a warm-up or mobility exercise/);
+    expect(brief).toMatch(/Beginner limits our code checks: no advanced exercises; at most 4 sets; reps a number or range up to 20/);
+  });
+
+  it('tells the model about the weekly free day unless the admin turned it off', async () => {
+    mockRunDietTool.mockResolvedValue({ result: {}, summary: 'x' });
+    mockSaveRejectedDietPlan.mockResolvedValue(false);
+    mockChat.mockResolvedValue(reply('I give up.'));
+    const dietCtx = (extra: object) => ({ ...ctx, job: { ...ctx.job, spec: { goal: 'weight_loss', dietType: 'Vegetarian', days: 7, mealsPerDay: 4, ...extra } }, batch: { ...ctx.batch, kind: 'diet' } });
+    const briefOf = (call: number) => mockChat.mock.calls[call][0].messages[1].content;
+
+    await runPlanJob(dietCtx({ freeDay: true }) as any).catch(() => undefined);
+    expect(briefOf(0)).toContain("Every 7th day of the plan is the user's free day; still write normal meals for it.");
+
+    mockChat.mockClear();
+    await runPlanJob(dietCtx({ freeDay: false }) as any).catch(() => undefined);
+    expect(briefOf(0)).not.toContain('free day');
+  });
 });
 
 describe('labelling exercises', () => {

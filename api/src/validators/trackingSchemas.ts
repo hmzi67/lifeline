@@ -5,10 +5,10 @@ import { dateText, flag, id, jsonObject, numeric, text, timeText, url } from './
 
 export const cheatDayBody = z.object({
   userId: id,
-  foodName: text(200),
+  foodName: text(100),
   image: url,
   mealType: text(50),
-  portionSize: text(100),
+  portionSize: text(50),
   calories: numeric,
   protein: numeric,
   carbs: numeric,

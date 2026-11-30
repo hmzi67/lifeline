@@ -41,7 +41,8 @@ describe('USDA results', () => {
 });
 
 const exercises = new Map([
-  ['e1', { id: 'e1', name: 'Squat', difficulty: 'beginner' }],
+  // Every day starts with a warm-up (checked), so e1 is one.
+  ['e1', { id: 'e1', name: 'Marching in Place', difficulty: 'beginner' }],
   ['e2', { id: 'e2', name: 'Push Up', difficulty: 'beginner' }],
   ['e3', { id: 'e3', name: 'Plank', difficulty: 'beginner' }],
   ['e4', { id: 'e4', name: 'Pistol Squat', difficulty: 'advanced' }],
@@ -97,7 +98,7 @@ describe('exercise plan checks', () => {
   it('does not flag a day whose time rounds to the minimum it shows', () => {
     // 20 min target -> refused under 12, short under 15. 10 sets x (55 + 30 sec) = 14.2 min, shown as 14: short.
     // 10 sets x (58 + 30 sec) = 14.67 min, shown as 15: fine. 10 sets x (30 + 30 sec) = 10 min: refused.
-    const thirty = { ...spec, minutesPerSession: 20 };
+    const thirty = { ...spec, level: 'intermediate', minutesPerSession: 20 };
     const rows = (duration: string) => ['e1', 'e2', 'e3', 'e4', 'e5'].map((exerciseId) => ({ exerciseId, sets: 2, duration }));
     const five = new Map([...exercises, ['e5', { id: 'e5', name: 'Lunge', difficulty: 'beginner' }]]);
     const fourteen = checkExercisePlan(thirty, day(rows('55 sec')), five);
@@ -109,13 +110,13 @@ describe('exercise plan checks', () => {
     expect(rounded.warnings.join()).not.toMatch(/short/);
   });
 
-  it('warns about an advanced exercise in a beginner plan', () => {
+  it('refuses an advanced exercise in a beginner plan', () => {
     const plan = day([
       { exerciseId: 'e1', sets: 3, duration: '1 min' },
       { exerciseId: 'e4', sets: 3, duration: '1 min' },
       { exerciseId: 'e3', sets: 3, duration: '1 min' },
     ]);
-    expect(checkExercisePlan(spec, plan, exercises).warnings.join()).toMatch(/advanced in a beginner plan/);
+    expect(checkExercisePlan(spec, plan, exercises).errors.join()).toMatch(/"Pistol Squat" is advanced, too hard for a beginner plan/);
   });
 });
 
@@ -289,7 +290,7 @@ describe('portion scaling to the calorie target', () => {
 describe('rules checked from exercise labels', () => {
   const label = (position: string, impact: string, equipment: string[] = []) => ({ position, impact, equipment });
   const labelled = new Map<string, any>([
-    ['e1', { id: 'e1', name: 'Squat', difficulty: 'beginner', tags: label('standing', 'low') }],
+    ['e1', { id: 'e1', name: 'Arm Circles', difficulty: 'beginner', tags: label('standing', 'low') }],
     ['e2', { id: 'e2', name: 'Push Up', difficulty: 'beginner', tags: label('floor', 'low') }],
     ['e3', { id: 'e3', name: 'Jump Squat', difficulty: 'beginner', tags: label('standing', 'high') }],
     ['e4', { id: 'e4', name: 'Dumbbell Row', difficulty: 'beginner', tags: label('standing', 'low', ['dumbbells']) }],
@@ -316,9 +317,113 @@ describe('rules checked from exercise labels', () => {
     expect(checkExercisePlan({ ...twoDaySpec, minutesPerSession: 15 }, twoDays(['e1', 'e2', 'e3', 'e4']), labelled).errors).toEqual([]);
   });
 
-  it('says which exercises could not be checked because they have no labels', () => {
+  it('checks exercises with no labels by their name, and says so', () => {
     const { errors, warnings } = checkExercisePlan({ ...twoDaySpec, noFloorExercises: true }, twoDays(['e1', 'e5', 'e4']), labelled);
     expect(errors).toEqual([]);
-    expect(warnings.join()).toMatch(/no labels yet.*Mystery Move/);
+    expect(warnings.join()).toMatch(/no labels yet, so the plan's rules were checked from their names only: Mystery Move/);
+  });
+});
+
+describe('exercise safety (owner decisions, Nov 2026)', () => {
+  const { durationForApp, exerciseSafetyProblems, guessTagsFromName, isWarmUp, repsCount } = jest.requireActual('../src/services/aiGenerator/validate');
+  const known = new Map<string, any>([
+    ['warm', { id: 'warm', name: 'Arm Circles', difficulty: 'beginner', purpose: 'warm up', met: 2.5 }],
+    ['squat', { id: 'squat', name: 'Squat', difficulty: 'beginner', purpose: 'strength', met: 5 }],
+    ['lunge', { id: 'lunge', name: 'Lunge', difficulty: 'beginner', purpose: 'strength', met: 4.5 }],
+    ['burpee', { id: 'burpee', name: 'Burpee', difficulty: 'intermediate', purpose: 'cardio', met: 8 }],
+    ['skaters', { id: 'skaters', name: 'Fast Skaters', difficulty: 'beginner', purpose: 'cardio', met: 8.5 }],
+    ['pistol', { id: 'pistol', name: 'Pistol Squat', difficulty: 'advanced', purpose: 'strength', met: 6 }],
+  ]);
+  const row = (exerciseId: string, sets = 3, reps: string | null = null, duration = '45 sec') => ({ exerciseId, sets, reps, duration });
+  const planOf = (days: { dayOfWeek: string; exercises: any[] }[]) => ({ name: 'Safe', description: 'A safe plan', weeks: [{ weekNumber: 1, days }] });
+  const oneDay = (exercises: any[]) => planOf([{ dayOfWeek: 'Monday', exercises }]);
+  const beginner = { level: 'beginner', focusArea: 'Full Body', weeks: 1, daysPerWeek: 1, minutesPerSession: 10 };
+  const errorsOf = (s: any, plan: any) => checkExercisePlan(s, plan, known).errors.join('\n');
+
+  it('passes a beginner day that starts with a warm-up and stays inside the limits', () => {
+    expect(checkExercisePlan(beginner, oneDay([row('warm'), row('squat', 3, '10'), row('lunge', 3, '8-12 each side')]), known).errors).toEqual([]);
+  });
+
+  it('keeps a rest day in every week', () => {
+    const everyDay = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((dayOfWeek) => ({ dayOfWeek, exercises: [row('warm'), row('squat'), row('lunge')] }));
+    expect(errorsOf({ ...beginner, level: 'intermediate', daysPerWeek: 7 }, planOf(everyDay))).toMatch(/Week 1 has a workout every day. Keep at least one rest day a week./);
+    // The day count is still checked too.
+    expect(errorsOf({ ...beginner, daysPerWeek: 2 }, planOf(everyDay))).toMatch(/Week 1 must have 2 workout days \(has 7\)/);
+  });
+
+  it('starts every day with a warm-up or mobility exercise', () => {
+    expect(errorsOf(beginner, oneDay([row('squat'), row('warm'), row('lunge')]))).toMatch(/Week 1 Monday: start the day with a warm-up or mobility exercise .*not "Squat"/);
+    expect(isWarmUp({ name: 'Marching in Place' })).toBe(true);
+    expect(isWarmUp({ name: 'Hip Circles' })).toBe(true);
+    expect(isWarmUp({ name: 'Cat-Cow', purpose: 'mobility' })).toBe(true);
+    expect(isWarmUp({ name: 'Slow Step Touch', met: 3 })).toBe(true);
+    expect(isWarmUp({ name: 'Squat', purpose: 'strength', met: 5 })).toBe(false);
+    expect(isWarmUp({ name: 'Squat' })).toBe(false);
+  });
+
+  it('keeps beginners to 4 sets and 20 reps, written as numbers', () => {
+    expect(errorsOf(beginner, oneDay([row('warm'), row('squat', 5, '10', '30 sec'), row('lunge', 2)]))).toMatch(/"Squat" has 5 sets; a beginner plan uses at most 4/);
+    expect(errorsOf(beginner, oneDay([row('warm'), row('squat', 3, '25'), row('lunge')]))).toMatch(/"Squat" has 25 reps; a beginner plan uses at most 20/);
+    for (const reps of ['AMRAP', 'to failure', 'max', 'as many as you can']) {
+      expect(errorsOf(beginner, oneDay([row('warm'), row('squat', 3, reps), row('lunge')]))).toMatch(/must be a number like "12" or "8-12" for beginners/);
+    }
+    // An intermediate plan may use 5 sets.
+    expect(errorsOf({ ...beginner, level: 'intermediate' }, oneDay([row('warm'), row('squat', 5, '10', '30 sec'), row('lunge', 2)]))).not.toMatch(/sets/);
+    expect(repsCount('12')).toBe(12);
+    expect(repsCount('8-12')).toBe(12);
+    expect(repsCount('10 each side')).toBe(10);
+    expect(repsCount('8 to 10 per leg')).toBe(10);
+    expect(repsCount('AMRAP')).toBeNull();
+    expect(repsCount('until tired')).toBeNull();
+  });
+
+  it('refuses an advanced exercise in a beginner plan', () => {
+    expect(errorsOf(beginner, oneDay([row('warm'), row('pistol'), row('lunge')]))).toMatch(/"Pistol Squat" is advanced, too hard for a beginner plan/);
+  });
+
+  it('allows at most one high-intensity exercise on a beginner day', () => {
+    expect(errorsOf(beginner, oneDay([row('warm'), row('burpee', 2), row('lunge')]))).not.toMatch(/high-intensity/);
+    expect(errorsOf(beginner, oneDay([row('warm'), row('burpee', 2), row('skaters', 2)]))).toMatch(
+      /Week 1 Monday has 2 high-intensity exercises \(Burpee, Fast Skaters\); a beginner day has at most one/,
+    );
+    expect(errorsOf({ ...beginner, level: 'intermediate' }, oneDay([row('warm'), row('burpee', 2), row('skaters', 2)]))).not.toMatch(/high-intensity/);
+  });
+
+  it('lists only the safety problems for publishing', () => {
+    const problems = exerciseSafetyProblems(beginner, oneDay([row('squat', 6, '30', '2 min'), row('lunge'), row('warm')]), known).join('\n');
+    expect(problems).toMatch(/warm-up/);
+    expect(problems).toMatch(/30 reps/);
+    // Too long a session is not a safety problem.
+    expect(problems).not.toMatch(/too long/);
+  });
+
+  it('guesses the labels of an unlabelled exercise from its name, so a rule is never skipped', () => {
+    const unlabelled = new Map<string, any>([
+      ['warm', { id: 'warm', name: 'Arm Circles', difficulty: 'beginner' }],
+      ['plank', { id: 'plank', name: 'Forearm Plank', difficulty: 'beginner', tags: null }],
+      ['jump', { id: 'jump', name: 'Tuck Jumps', difficulty: 'beginner', tags: null }],
+      ['climber', { id: 'climber', name: 'Mountain Climber', difficulty: 'beginner', tags: null }],
+      ['wall', { id: 'wall', name: 'Wall Push-Up', difficulty: 'beginner', tags: null }],
+    ]);
+    const plan = oneDay([row('warm'), row('plank'), row('jump'), row('climber'), row('wall')]);
+    const errors = checkExercisePlan({ ...beginner, minutesPerSession: 15, noFloorExercises: true, lowImpactOnly: true }, plan, unlabelled).errors.join('\n');
+    expect(errors).toMatch(/"Forearm Plank" is done on the floor/);
+    expect(errors).toMatch(/"Mountain Climber" is done on the floor/);
+    expect(errors).toMatch(/"Tuck Jumps" is high impact/);
+    expect(errors).not.toMatch(/Wall Push-Up/);
+    expect(guessTagsFromName('Glute Bridge')).toMatchObject({ position: 'floor', impact: 'low' });
+    expect(guessTagsFromName('Lying Leg Raise').position).toBe('floor');
+    expect(guessTagsFromName('Burpee').impact).toBe('high');
+    expect(guessTagsFromName('Skipping').impact).toBe('high');
+    expect(guessTagsFromName('Dumbbell Curl').equipment).toEqual(['dumbbell']);
+    expect(guessTagsFromName('Shoulder Press')).toEqual({ position: 'standing', impact: 'low', equipment: [] });
+  });
+
+  it('saves several sets of minutes in seconds, as the app reads minutes as the whole exercise', () => {
+    expect(durationForApp('1 min', 3)).toBe('60 sec');
+    expect(durationForApp('1.5 minutes', 2)).toBe('90 sec');
+    expect(durationForApp('2 min', 1)).toBe('2 min');
+    expect(durationForApp('45 sec', 3)).toBe('45 sec');
+    expect(durationForApp('12 reps', 3)).toBe('12 reps');
   });
 });

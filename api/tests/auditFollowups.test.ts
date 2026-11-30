@@ -28,33 +28,37 @@ const createResponse = () => {
 };
 
 describe('cheat day eligibility', () => {
-  // Plan started 2026-10-10; every plan day has 3 meals.
-  const plan = {
-    id: 'ap1',
-    startedAt: new Date('2026-10-10T08:00:00Z'),
-    diet: { dietPlanDays: Array.from({ length: 30 }, (_, i) => ({ dayNumber: i + 1, _count: { dietPlanMeals: 3 } })) },
-  };
-  const logged = (days: string[], perDay = 3) => days.map((d) => ({ date: new Date(d), _count: { _all: perDay } }));
+  // Plan started 2026-10-10; its 7-day menu repeats, 3 meals a day (menu day d1..d7).
+  const plan = { id: 'ap1', startedAt: new Date('2026-10-10T08:00:00Z'), diet: { calories: 1800 } };
   const lastSeven = ['2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18', '2026-10-19', '2026-10-20', '2026-10-21'];
+  // Each date eats the next menu day, so menu day numbers and dates don't line up (the old rule broke here).
+  const logs = (dates: string[], perDay = 3) =>
+    dates.flatMap((date, i) =>
+      Array.from({ length: perDay }, (_, meal) => ({ date: new Date(date), calories: 600, mealId: `m${i % 7}-${meal}`, activePlanId: 'ap1', meal: { dayId: `d${i % 7}` } })),
+    );
+  const setUp = (mealLogs: unknown[]) => {
+    mockPrisma.userActiveDietPlan.findFirst.mockResolvedValueOnce(plan);
+    mockPrisma.questionnaire.findFirst.mockResolvedValueOnce(null);
+    mockPrisma.dietMealLog.findMany.mockResolvedValueOnce(mealLogs);
+    mockPrisma.dietPlanMeal.groupBy.mockResolvedValueOnce(Array.from({ length: 7 }, (_, i) => ({ dayId: `d${i}`, _count: { _all: 3 } })));
+  };
 
   it('is eligible after 7 days in a row with every planned meal logged', async () => {
-    mockPrisma.userActiveDietPlan.findFirst.mockResolvedValueOnce(plan);
-    mockPrisma.dietMealLog.groupBy.mockResolvedValueOnce(logged(lastSeven));
-    expect(await cheatDayEligibility('u1', '2026-10-22')).toMatchObject({ eligible: true, streakDays: 7 });
+    setUp(logs(lastSeven));
+    expect(await cheatDayEligibility('u1', '2026-10-22')).toMatchObject({ eligible: true, streakDays: 7, ceiling: 2250 });
   });
 
   it('counts the streak only up to the last day with a missed meal', async () => {
-    mockPrisma.userActiveDietPlan.findFirst.mockResolvedValueOnce(plan);
-    mockPrisma.dietMealLog.groupBy.mockResolvedValueOnce([
-      ...logged(lastSeven.filter((d) => d !== '2026-10-18')),
-      ...logged(['2026-10-18'], 2),
-    ]);
-    expect(await cheatDayEligibility('u1', '2026-10-22')).toMatchObject({ eligible: false, streakDays: 3 });
+    setUp([...logs(lastSeven).filter((log) => !(log.date.toISOString().startsWith('2026-10-18') && log.mealId.endsWith('-2')))]);
+    expect(await cheatDayEligibility('u1', '2026-10-22')).toMatchObject({ eligible: false, streakDays: 3, lockedBecause: 'streak' });
   });
 
   it('is not eligible without an active plan', async () => {
     mockPrisma.userActiveDietPlan.findFirst.mockResolvedValueOnce(null);
-    expect(await cheatDayEligibility('u1', '2026-10-22')).toMatchObject({ eligible: false, hasActivePlan: false });
+    mockPrisma.questionnaire.findFirst.mockResolvedValueOnce(null);
+    mockPrisma.dietMealLog.findMany.mockResolvedValueOnce([]);
+    mockPrisma.dietPlanMeal.groupBy.mockResolvedValueOnce([]);
+    expect(await cheatDayEligibility('u1', '2026-10-22')).toMatchObject({ eligible: false, hasActivePlan: false, lockedBecause: 'no_plan' });
   });
 });
 

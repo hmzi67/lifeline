@@ -5,6 +5,7 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { config } from '../config/index.js';
 import { canSee, isAdminViewer, listedDietPlans } from '../utils/contentStatus.js';
 import { toKg, toMeters } from '../utils/bodyUnits.js';
+import { bmiBandOf } from '../utils/bmiBand.js';
 import { safeTarget } from '../utils/safeTarget.js';
 import { dietPlanProblems } from '../utils/dietPlanProblems.js';
 import { portionFactor, scalePlan, userCalorieTarget, viewerUserId } from '../utils/portionScale.js';
@@ -164,11 +165,10 @@ const parseUserIdFromToken = (authorizationHeader?: string): string | null => {
   }
 };
 
+// The shared WHO bands (obese from 30, as in the app); BMI_CATEGORY_KEYWORDS calls normal "normal_weight".
 const getBmiCategory = (bmi: number): string => {
-  if (bmi < 18.5) return 'underweight';
-  if (bmi < 25) return 'normal_weight';
-  if (bmi < 35) return 'overweight';
-  return 'obese';
+  const band = bmiBandOf(bmi) ?? 'normal';
+  return band === 'normal' ? 'normal_weight' : band;
 };
 
 // Get all diet plans

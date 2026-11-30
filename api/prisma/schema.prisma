@@ -309,6 +309,8 @@ model DietPlan {
   allergens          String[]             @default([])
   /// True once every meal's ingredients were read, so an empty `allergens` means "none".
   allergensChecked   Boolean              @default(false) @map("allergens_checked")
+  /// Every this many plan days is a free (cheat) day with its usual ceiling (7 for generated plans).
+  freeDayEvery       Int?                 @map("free_day_every")
   /// The AI generation batch that created this row, if any.
   aiBatchId          String?              @map("ai_batch_id")
   aiBatch            AiGenerationBatch?   @relation(fields: [aiBatchId], references: [id], onDelete: SetNull)
@@ -482,6 +484,8 @@ model ExercisePlan {
   description            String?                    @db.Text
   image                  String?                    @db.Text
   level                  String?                    @db.VarChar(20)
+  /// Body areas the plan works on (the onboarding focus areas: "Full Body", "Arms", "Legs"...).
+  focusAreas             String[]                   @default([]) @map("focus_areas")
   durationWeeks          Int?                       @map("duration_weeks")
   /// Who the plan is for (a PLAN_GOALS key). Empty: shown to everyone.
   goal                   String?                    @db.VarChar(50)
@@ -746,9 +750,12 @@ model CheatDay {
   carbs       Float?
   fat         Float?
   loggedAt    DateTime? @map("logged_at")
+  /// The user's local day the cheat meal belongs to (older entries: none, read from logged_at).
+  date        DateTime? @db.Date
   user        User?     @relation(fields: [userId], references: [id])
 
   @@index([userId])
+  @@index([userId, date])
   @@map("cheat_days")
 }
 

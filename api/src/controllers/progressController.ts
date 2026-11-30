@@ -1,3 +1,4 @@
+import { cheatDayCeiling } from '../services/cheatDayEligibility.js';
 import { Request, Response } from 'express';
 import { medicationAdherence } from '../services/medicationAdherence.js';
 import { prisma } from '../config/database.js';
@@ -101,8 +102,9 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
         select: { calories: true, protein: true, carbs: true, fat: true, date: true },
       }),
       prisma.cheatDay.findMany({
-        where: { userId, loggedAt: { gte: localDayStart, lt: localDayEnd } },
-        select: { calories: true, protein: true, carbs: true, fat: true, loggedAt: true },
+        // Entries keep the local day they belong to; older ones are found by when they were logged.
+        where: { userId, OR: [{ date: days }, { date: null, loggedAt: { gte: localDayStart, lt: localDayEnd } }] },
+        select: { calories: true, protein: true, carbs: true, fat: true, loggedAt: true, date: true },
       }),
     ]);
     const sum = (values: Array<number | null>) => values.reduce<number>((total, value) => total + (value || 0), 0);
@@ -116,7 +118,7 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
     const consumedOn = (key: string) =>
       sum(mealLogs.filter((log) => log.date.toISOString().slice(0, 10) === key).map((log) => log.calories))
       + sum(foodLogs.filter((log) => log.date.toISOString().slice(0, 10) === key).map((log) => log.calories))
-      + sum(cheatMeals.filter((meal) => meal.loggedAt && localKey(meal.loggedAt) === key).map((meal) => meal.calories));
+      + sum(cheatMeals.filter((meal) => (meal.date ? meal.date.toISOString().slice(0, 10) : meal.loggedAt && localKey(meal.loggedAt)) === key).map((meal) => meal.calories));
     const loggedMealIds = mealLogs.map((log) => log.mealId);
     // A plan meal's macros at the portion the user logged it at (portions are fitted to their
     // calories, so a 398 kcal log of a 530 kcal meal is three quarters of its protein/carbs/fat).
@@ -161,6 +163,10 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
       },
     });
 
+    // On a cheat day the day's limit is its ceiling: steady-weight calories plus 25% (from the
+    // plan's calories when the user's answers don't give them), as in cheatDayEligibility.
+    const cheatDay = !isRange && cheatMeals.length > 0 ? { ceiling: cheatDayCeiling(target?.maintenance ?? activeDietPlan?.diet.calories) } : null;
+
     if (!activeDietPlan) {
       return res.status(200).json({
         success: true,
@@ -173,7 +179,8 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
           planCalorieTarget: 0,
           personalCalories,
           target,
-          calorieLimit: personalCalories ?? 0,
+          cheatDay,
+          calorieLimit: cheatDay?.ceiling ?? personalCalories ?? 0,
           loggedMealIds,
           dailyBreakdown: [],
           activePlan: null,
@@ -269,7 +276,8 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
         target,
         // The day's limit shown in the app: what this user needs (the plan's portions are fitted
         // to it), or the plan's calories when their answers don't give a target.
-        calorieLimit: personalCalories || planCalorieTarget || 0,
+        calorieLimit: cheatDay?.ceiling ?? (personalCalories || planCalorieTarget || 0),
+        cheatDay,
         portionFactor: factor,
         currentDay: planDay,
         mealBreakdown,
@@ -839,10 +847,18 @@ export const getProgressSummary = async (req: Request, res: Response) => {
     // --- Calories ---
     // Consumed = meals the user checked off plus food logged outside the plan (scans, manual)
     // Target = the diet plan's daily calorie goal
-    const todayCalories = [...todayMealLogs, ...todayFoodLogs].reduce((sum: number, log) => sum + (log.calories || 0), 0);
+    // Cheat meals count too (they always did on the calories screen).
+    const todayCheatMeals = await prisma.cheatDay.findMany({
+      where: { userId, OR: [{ date: todaySummaryStart }, { date: null, loggedAt: { gte: todaySummaryStart, lt: todaySummaryEnd } }] },
+      select: { calories: true },
+    });
+    const todayCalories = [...todayMealLogs, ...todayFoodLogs, ...todayCheatMeals].reduce((sum: number, log) => sum + (log.calories || 0), 0);
     // What this user needs a day (plan portions are fitted to it); the plan's calories without one.
+    // On a cheat day: its ceiling.
     const safe = await userSafeTarget(userId);
-    const calorieTarget = safe?.calories || activeDietPlan?.diet.calories || 0;
+    const calorieTarget = todayCheatMeals.length
+      ? cheatDayCeiling(safe?.maintenance ?? activeDietPlan?.diet.calories)
+      : safe?.calories || activeDietPlan?.diet.calories || 0;
 
     // --- Exercise active days (last 7 days) ---
     const activeDays = new Set(

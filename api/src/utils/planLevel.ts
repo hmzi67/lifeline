@@ -15,19 +15,25 @@ export const userLevelKey = (fitnessLevel: string | null | undefined): keyof typ
 };
 
 /**
+ * How many levels a plan is from the user's: 0 at their level, up to 2 (beginner vs advanced).
+ * A plan without a known level counts as one away; 0 for everything when the user's level is unknown.
+ */
+export const levelDistance = (planLevel: string | null | undefined, fitnessLevel: string | null | undefined): number => {
+  const level = userLevelKey(fitnessLevel);
+  if (!level) return 0;
+  const rank = RANK[(planLevel ?? '').trim().toLowerCase()];
+  return rank === undefined ? 1 : Math.abs(rank - RANK[level]);
+};
+
+/**
  * Plans at the user's level first, then one level away, then two: a beginner sees advanced plans
  * last, never first. Plans without a level sit with the one-level-away ones. The order is
  * otherwise kept.
  */
 export const byFitnessLevel = <Plan extends { level?: string | null }>(plans: Plan[], fitnessLevel: string | null | undefined): Plan[] => {
-  const level = userLevelKey(fitnessLevel);
-  if (!level) return plans;
-  const distance = (plan: Plan) => {
-    const rank = RANK[(plan.level ?? '').trim().toLowerCase()];
-    return rank === undefined ? 1 : Math.abs(rank - RANK[level]);
-  };
+  if (!userLevelKey(fitnessLevel)) return plans;
   return plans
-    .map((plan, index) => ({ plan, index, distance: distance(plan) }))
+    .map((plan, index) => ({ plan, index, distance: levelDistance(plan.level, fitnessLevel) }))
     .sort((a, b) => a.distance - b.distance || a.index - b.index)
     .map((entry) => entry.plan);
 };

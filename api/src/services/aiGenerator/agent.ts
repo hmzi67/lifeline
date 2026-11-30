@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
 import { dropJobDraft, dropUnusedDraftExercises } from './batchService.js';
-import { exerciseGoalText, genderText, goalText, JOB_STATUS, LIMITS, MediaSource, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
+import { exerciseGoalText, genderText, goalText, hasFreeDay, JOB_STATUS, LIMITS, MediaSource, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
 import { describeDietPlan, dietToolDefinitions, loadMealTypes, runDietTool, saveRejectedDietPlan } from './dietTools.js';
 import { cuisineName, dietRulebook } from './dietRules.js';
 import {
@@ -17,9 +17,9 @@ import {
   runExerciseTool,
 } from './exerciseTools.js';
 import { pictureFor, stockVideo } from './media.js';
-import { exerciseStockSubject, mealStockSubject } from './stockSearch.js';
+import { coverStockSubject, exerciseStockSubject, mealStockSubject } from './stockSearch.js';
 import { aiSettings, chat, ChatMessage, ToolDefinition } from './openai.js';
-import { caloriesText, describeRules, DietSpec, ExerciseRules, sessionBand } from './validate.js';
+import { BEGINNER_MAX_REPS, BEGINNER_MAX_SETS, caloriesText, describeRules, DietSpec, ExerciseRules, sessionBand } from './validate.js';
 import { macroTargets, targetsText } from './macros.js';
 import {
   loadDietDraft,
@@ -104,7 +104,8 @@ const systemPrompt = (kind: string) =>
 Rules:
 - The admin's notes, if any, are hard requirements (e.g. "no floor exercises", "no jumping"). Before every save, check each exercise against them and replace any that break them.
 - Use exercise ids from the library list or search_exercises. Create an exercise only when a needed, common exercise is missing.
-- Pick exercises that fit the level and focus area, warm up first, and balance the week (don't train the same muscle hard on back-to-back days).
+- Pick exercises that fit the level and focus area, and balance the week (don't train the same muscle hard on back-to-back days).
+- Start every workout day with a warm-up or mobility exercise (marching in place, arm circles, gentle stretches); our code rejects a day that doesn't.
 - Progress across weeks: add sets, time or harder variations step by step.
 - Durations are per set, written like "45 sec" or "2 min". Reps like "12" or "10 each side"; use null for timed sets.
 - The name and description are shown to app users: give the plan a short, appealing name (no "plan 2 of 3", "variant" or batch numbers) and describe what it does for them. Never mention our checks or numeric rules (like a minute range) in either.
@@ -147,7 +148,7 @@ Focus area: ${spec.focusArea}
 Weeks: ${spec.weeks}; workout days per week: ${spec.daysPerWeek}; target session length: ${spec.minutesPerSession} min
 Session time is counted as sets x (duration + 30 sec rest) summed over the day's exercises; every day must come to ${sessionBand(Number(spec.minutesPerSession)).low}-${sessionBand(Number(spec.minutesPerSession)).high} min.
 Equipment: ${spec.bodyweightOnly ? 'none (bodyweight only)' : spec.equipment || 'bodyweight and basic dumbbells'}
-${rules.length ? `Rules our code checks on every exercise, from its labels: ${rules.join('; ')}. Only pick exercises whose labels fit.\n` : ''}${spec.brief ? `Admin's notes: ${spec.brief}\n` : ''}${await existingPlansText(state, 'exercise')}
+${spec.level === 'beginner' ? `Beginner limits our code checks: no advanced exercises; at most ${BEGINNER_MAX_SETS} sets; reps a number or range up to ${BEGINNER_MAX_REPS} (never AMRAP, to failure or max); at most one high-intensity exercise a day (marked "high intensity" in the library).\n` : ''}${rules.length ? `Rules our code checks on every exercise, from its labels: ${rules.join('; ')}. Only pick exercises whose labels fit.\n` : ''}${spec.brief ? `Admin's notes: ${spec.brief}\n` : ''}${await existingPlansText(state, 'exercise')}
 Exercise library (id | name | difficulty | purpose | labels: position, impact, equipment):
 ${await exerciseCatalogText(state)}`;
   }
@@ -159,7 +160,7 @@ Diet type: ${spec.dietType}
 ${freeFromText(spec.freeFrom)}Calories: ${caloriesText(spec as DietSpec)}
 Daily targets: ${targetsText(macroTargets(spec.goal, spec.dietType))}. Our code fine-tunes portions toward these on every save, but your dishes must make them reachable (e.g. a protein dish at most meals for a high-protein plan).
 Days: ${spec.days}; meals per day: ${spec.mealsPerDay} using these meal types: ${mealTypes.join(', ')}
-${dietRulebook(spec.dietType, spec.cuisine)}
+${hasFreeDay(spec) ? "Every 7th day of the plan is the user's free day; still write normal meals for it.\n" : ''}${dietRulebook(spec.dietType, spec.cuisine)}
 ${spec.brief ? `Admin's notes: ${spec.brief}\n` : ''}${await existingPlansText(state, 'diet')}`;
 };
 
@@ -477,8 +478,8 @@ const addMedia = async (
           prompt: `Bright, appetising, realistic photo for a ${kind === 'exercise' ? 'fitness workout plan' : 'healthy meal plan'} called "${plan.name}". No text, no logos.`,
           stock:
             kind === 'exercise'
-              ? `${String(state.spec.focusArea ?? '')} workout`
-              : `${String(state.spec.dietType ?? '')} healthy food`,
+              ? coverStockSubject(`${String(state.spec.focusArea ?? '')} workout`, 'exercise')
+              : coverStockSubject(`${String(state.spec.dietType ?? '')} healthy food`, 'food'),
         },
         signal
       )
@@ -622,6 +623,41 @@ const addMedia = async (
       await prisma.dietPlanMeal.updateMany({ where: { id: { in: ids } }, data: { image } });
   }
   return notes;
+};
+
+/**
+ * Meals or exercises of the saved plan that still have no picture (and whether the plan has no
+ * cover). A live exercise whose new picture is held for publishing counts as having one.
+ */
+export const missingPictures = async (state: AgentState, kind: string): Promise<{ items: string[]; cover: boolean }> => {
+  if (!state.planId || !state.lastPlan) return { items: [], cover: false };
+  if (kind === 'exercise' && state.lastPlan.kind === 'exercise') {
+    const ids = [...new Set(state.lastPlan.plan.weeks.flatMap(w => w.days.flatMap(d => d.exercises.map(e => e.exerciseId))))];
+    const [rows, plan] = await Promise.all([
+      prisma.exercise.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, image: true } }),
+      prisma.exercisePlan.findUnique({ where: { id: state.planId }, select: { image: true } }),
+    ]);
+    const items = rows.filter(row => !row.image && !state.pendingMedia?.[row.id]?.image).map(row => String(row.name ?? row.id));
+    return { items: [...new Set(items)], cover: !plan?.image };
+  }
+  const [meals, plan] = await Promise.all([
+    prisma.dietPlanMeal.findMany({ where: { day: { dietId: state.planId } }, select: { name: true, image: true } }),
+    prisma.dietPlan.findUnique({ where: { id: state.planId }, select: { image: true } }),
+  ]);
+  return { items: [...new Set(meals.filter(meal => !meal.image).map(meal => meal.name))], cover: !plan?.image };
+};
+
+/** "3 meals have no picture yet: ..." for the batch page. */
+/** `retry`: a new try would look for pictures again (not when the admin uploads them). */
+export const missingPicturesText = (kind: string, missing: { items: string[]; cover: boolean }, retry = true) => {
+  const word = kind === 'exercise' ? 'exercise' : 'meal';
+  const lines = [
+    ...(missing.items.length
+      ? [`${plural(missing.items.length, word)} ${missing.items.length === 1 ? 'has' : 'have'} no picture yet: ${missing.items.join(', ')}.`]
+      : []),
+    ...(missing.cover ? ['The plan has no cover picture yet.'] : []),
+  ];
+  return `${lines.join(' ')} Add them on this page before publishing${retry ? ', or press Retry' : ''}.`;
 };
 
 const runTool = (
@@ -830,8 +866,13 @@ export const runPlanJob: JobHandler = async (ctx: JobContext): Promise<JobOutcom
         ).catch(error => [
           `Pictures stopped early: ${error instanceof Error ? clip(error.message, 160) : 'error'}`,
         ]);
+    const missing = await missingPictures(state, kind).catch(() => null);
     const reviewData: ReviewData = {
       ...(state.pendingMedia ? { pendingMedia: state.pendingMedia } : {}),
+      ...(missing?.items.length ? { missingPictures: missing.items } : {}),
+      ...(missing?.cover ? { missingCover: true } : {}),
+      // Exercise plans can't be published while the coach review's must-fix items are open.
+      ...(kind === 'exercise' && !approved && openIssues.length ? { coachIssues: openIssues } : {}),
       ...(state.nutritionSources?.length ? { nutritionSources: state.nutritionSources } : {}),
       ...(suggestions.length ? { suggestions } : {}),
       ...(openProblems.length ? { openProblems } : {}),
@@ -843,7 +884,8 @@ export const runPlanJob: JobHandler = async (ctx: JobContext): Promise<JobOutcom
 
     const warnings = state.lastCheck?.warnings ?? [];
     const lastSaveFailed = !!state.lastCheck?.errors.length && !openProblems.length;
-    const needsAttention = !approved || lastSaveFailed || stoppedByCap || reviewUnreadable;
+    const picturesMissing = !!missing?.items.length;
+    const needsAttention = !approved || lastSaveFailed || stoppedByCap || reviewUnreadable || picturesMissing;
     // Plain language with headings and bullets: the batch page is read by non-technical admins.
     const message = [
       ...(openProblems.length ? [`${OPEN_PROBLEMS_HEADING}\n${bullets(openProblems)}`] : []),
@@ -869,6 +911,7 @@ export const runPlanJob: JobHandler = async (ctx: JobContext): Promise<JobOutcom
       ...(suggestions.length
         ? [`Optional ideas from the coach review:\n${bullets(suggestions)}`]
         : []),
+      ...(missing && (missing.items.length || missing.cover) ? [missingPicturesText(kind, missing, source !== 'admin_upload')] : []),
       ...(mediaNotes.length ? [`Pictures:\n${bullets(mediaNotes)}`] : []),
     ].join('\n\n');
 
