@@ -3,14 +3,14 @@ import api from '@/lib/axios';
 /** Admin API for the AI plan generator (api/src/routes/adminAiGeneratorRoutes.ts). */
 
 export type PlanKind = 'diet' | 'exercise';
-export type MediaSource = 'ai_generated' | 'stock' | 'stock_or_ai' | 'admin_upload';
+/** How a new batch gets its pictures (older batches may show 'stock' or 'stock_or_ai'). */
+export type MediaSource = 'ai_generated' | 'admin_upload';
 export type BatchStatus = 'queued' | 'running' | 'completed' | 'cancelled';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'needs_attention' | 'failed' | 'cancelled';
 
 export interface GeneratorStatus {
     openai: boolean;
     usda: boolean;
-    pixabay: boolean;
     models: { agent: string; critic: string; image: string };
     imageCostUsd: number;
     /** `genders`, `exerciseGoals` and `freeFrom` are missing from servers older than those choices. */
@@ -85,7 +85,8 @@ export interface GenerationBatch {
     id: string;
     kind: PlanKind;
     status: BatchStatus;
-    mediaSource: MediaSource;
+    /** Older batches may hold 'stock' or 'stock_or_ai'. */
+    mediaSource: MediaSource | 'stock' | 'stock_or_ai';
     settings: Record<string, any>;
     planCount: number;
     costCapUsd: number | null;

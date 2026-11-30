@@ -27,7 +27,7 @@ import {
   setJobHandler,
 } from '../src/services/aiGenerator/worker';
 
-const batch = { id: 'batch-1', kind: 'exercise', mediaSource: 'stock', settings: {}, status: 'queued', costUsd: 0, costCapUsd: null };
+const batch = { id: 'batch-1', kind: 'exercise', mediaSource: 'ai_generated', settings: {}, status: 'queued', costUsd: 0, costCapUsd: null };
 const queuedJob = { id: 'job-1', batchId: 'batch-1', position: 0, attempts: 0, spec: { level: 'beginner' }, status: 'queued', batch };
 
 const jobUpdateData = () => mockPrisma.aiGenerationJob.update.mock.calls.at(-1)[0].data;

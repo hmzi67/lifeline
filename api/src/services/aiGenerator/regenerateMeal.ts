@@ -10,12 +10,12 @@ import { z } from 'zod';
 import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
 import { RetryJobError } from './batchService.js';
-import { genderText, goalText, JOB_STATUS, MediaSource, OPEN_JOB_STATUSES, ReviewData, withOpenProblems } from './constants.js';
+import { genderText, goalText, JOB_STATUS, mediaSourceOf, OPEN_JOB_STATUSES, ReviewData, withOpenProblems } from './constants.js';
 import { cuisineName, dietRulebook } from './dietRules.js';
 import { fitAndCheckDays, nutritionSourcesOf, recipeText } from './dietTools.js';
 import { macroTargets, targetsText } from './macros.js';
 import { pictureFor } from './media.js';
-import { mealStockSubject } from './stockSearch.js';
+import { mealPicture } from './picturePrompts.js';
 import { aiSettings, chat, ChatMessage } from './openai.js';
 import { revisedSpec, splitRecipe } from './revise.js';
 import { caloriesText, DietSpec } from './validate.js';
@@ -167,11 +167,8 @@ export const regenerateMeal = async (batchId: string, planId: string, mealId: st
     const cuisine = cuisineName(spec.cuisine);
     try {
       const picture = await pictureFor(
-        batch.mediaSource as MediaSource,
-        {
-          prompt: `Realistic overhead food photo of the ${cuisine} home-cooked dish "${made.name}" (made with ${made.ingredients.slice(0, 5).join(', ')}), served the way it is eaten in a ${cuisine} home, in local tableware, natural light. Only this dish and its usual sides. No text.`,
-          stock: mealStockSubject(made.name),
-        },
+        mediaSourceOf(batch.mediaSource),
+        mealPicture({ name: made.name, cuisine, ingredients: made.ingredientList, recipe: made.recipe }),
         AbortSignal.timeout(PICTURE_TIMEOUT_MS),
       );
       costUsd += picture.costUsd;

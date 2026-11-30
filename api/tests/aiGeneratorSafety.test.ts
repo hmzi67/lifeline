@@ -3,9 +3,9 @@ import { calorieGoalWarning, checkDietPlan, goalCalorieRange } from '../src/serv
 
 jest.mock('../src/config/database.js', () => ({ prisma: {} }));
 
-const diet = (settings: object) => createBatchSchema.safeParse({ kind: 'diet', mediaSource: 'stock', planCount: 1, settings: { goals: ['weight_loss'], dietTypes: ['Traditional'], ...settings } });
+const diet = (settings: object) => createBatchSchema.safeParse({ kind: 'diet', mediaSource: 'ai_generated', planCount: 1, settings: { goals: ['weight_loss'], dietTypes: ['Traditional'], ...settings } });
 const exercise = (settings: object) =>
-  createBatchSchema.safeParse({ kind: 'exercise', mediaSource: 'stock', planCount: 1, settings: { levels: ['beginner'], focusAreas: ['Full Body'], ...settings } });
+  createBatchSchema.safeParse({ kind: 'exercise', mediaSource: 'ai_generated', planCount: 1, settings: { levels: ['beginner'], focusAreas: ['Full Body'], ...settings } });
 
 describe('calories that suit the goal', () => {
   it('knows where plans for each goal are usually written', () => {

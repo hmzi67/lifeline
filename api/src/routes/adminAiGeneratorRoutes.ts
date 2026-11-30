@@ -44,7 +44,6 @@ router.get('/status', (_req: Request, res: Response) => {
     data: {
       openai: isOpenAiConfigured(),
       usda: Boolean(process.env.USDA_API_KEY),
-      pixabay: Boolean(process.env.PIXABAY_API_KEY),
       models: { agent: settings.agentModel, critic: settings.criticModel, image: settings.imageModel },
       imageCostUsd: settings.imageCostUsd,
       choices: {

@@ -2,19 +2,16 @@ import fs from 'fs/promises';
 import path from 'path';
 import sharp from 'sharp';
 import { getUploadRootPath, storedFileName } from '../../middleware/upload.js';
-import { generateImage } from './openai.js';
+import { checkImage, generateImage } from './openai.js';
+import type { PictureRequest } from './picturePrompts.js';
 import type { MediaSource } from './constants.js';
-import { bestStockHit, coverStockSubject } from './stockSearch.js';
-import type { StockSubject } from './stockSearch.js';
 
 /**
  * Pictures and videos for generated content, stored in our own uploads folder (the app never
  * depends on another service's links). Which source is used is the batch's choice:
- * ai_generated (OpenAI images), stock (Pixabay), stock_or_ai (Pixabay, else OpenAI), or admin_upload
- * (nothing; an admin adds them).
+ * ai_generated (OpenAI pictures made to match the real meal or exercise) or admin_upload (nothing; an
+ * admin adds them). Stock photos were dropped: their matches rarely showed the actual dish or move.
  */
-
-const MAX_VIDEO_BYTES = 40 * 1024 * 1024;
 
 export type MediaResult = { url: string | null; costUsd: number; note?: string };
 
@@ -41,59 +38,6 @@ const publicOrigin = () => {
   }
 };
 
-const pixabayKey = () => process.env.PIXABAY_API_KEY ?? '';
-
-/** Pixabay search (photos or videos). The key goes in the query string; q is capped at 100 characters. */
-const pixabay = async (kind: 'photo' | 'video', query: string, signal: AbortSignal) => {
-  const params = new URLSearchParams({ key: pixabayKey(), q: query.slice(0, 100), safesearch: 'true', per_page: '20' });
-  if (kind === 'photo') params.set('image_type', 'photo');
-  const endpoint = kind === 'photo' ? 'https://pixabay.com/api/' : 'https://pixabay.com/api/videos/';
-  const response = await fetch(`${endpoint}?${params}`, { signal });
-  if (!response.ok) return null;
-  return response.json();
-};
-
-const download = async (url: string, signal: AbortSignal, maxBytes: number): Promise<Buffer | null> => {
-  const response = await fetch(url, { signal });
-  if (!response.ok) return null;
-  const size = Number(response.headers.get('content-length') ?? 0);
-  if (size > maxBytes) return null;
-  const data = Buffer.from(await response.arrayBuffer());
-  return data.length > maxBytes ? null : data;
-};
-
-/** The first photo that really shows the subject; none is better than a wrong one. */
-const stockPhoto = async (subject: StockSubject, signal: AbortSignal): Promise<MediaResult> => {
-  if (!pixabayKey()) return { url: null, costUsd: 0, note: 'PIXABAY_API_KEY is not set; no stock image added.' };
-  let src: string | undefined;
-  for (const [index, query] of subject.queries.entries()) {
-    const result = await pixabay('photo', query, signal);
-    const hit: any = bestStockHit<any>(result?.hits ?? [], subject, index);
-    src = hit?.largeImageURL || hit?.webformatURL;
-    if (src) break;
-  }
-  if (!src) return { url: null, costUsd: 0, note: `No matching stock photo for "${subject.queries[0]}".` };
-  const data = await download(src, signal, 10 * 1024 * 1024);
-  return data ? { url: await savePicture(data, 'image/jpeg'), costUsd: 0 } : { url: null, costUsd: 0, note: 'Stock image download failed.' };
-};
-
-/** A short stock clip that really shows the exercise (smallest rendition at least 640 px wide), or nothing. */
-export const stockVideo = async (subject: StockSubject, signal: AbortSignal): Promise<MediaResult> => {
-  if (!pixabayKey()) return { url: null, costUsd: 0, note: 'PIXABAY_API_KEY is not set; no video added.' };
-  let files: any[] = [];
-  for (const [index, query] of subject.queries.entries()) {
-    const result = await pixabay('video', query, signal);
-    const hit: any = bestStockHit<any>(result?.hits ?? [], subject, index);
-    files = (Object.values(hit?.videos ?? {}) as any[])
-      .filter((file: any) => file?.url && Number(file.width) >= 640)
-      .sort((a: any, b: any) => Number(a.width) - Number(b.width));
-    if (files.length) break;
-  }
-  if (!files.length) return { url: null, costUsd: 0, note: `No matching stock video for "${subject.queries[0]}".` };
-  const data = await download(files[0].url, signal, MAX_VIDEO_BYTES);
-  return data ? { url: await saveUpload(data, 'video/mp4'), costUsd: 0 } : { url: null, costUsd: 0, note: 'Stock video was too large or failed to download.' };
-};
-
 /**
  * Re-encodes a picture as a JPEG at most 1280 px wide: an AI picture arrives as a ~1.4 MB PNG,
  * and this makes it roughly a tenth of that with no visible loss on a phone. If the bytes can't
@@ -113,19 +57,35 @@ const savePicture = async (data: Buffer, fallback: 'image/png' | 'image/jpeg') =
   return saveUpload(picture.data, picture.mimeType);
 };
 
-/** One picture for a meal, exercise or plan cover from the batch's chosen source. */
-export const pictureFor = async (
-  source: MediaSource,
-  subject: { prompt: string; stock: StockSubject | string },
-  signal: AbortSignal,
-): Promise<MediaResult> => {
+/** Whether each picture is checked against what it should show (AI_IMAGE_CHECK=off turns it off). */
+const checkPictures = () => !/^(off|false|0|no)$/i.test(process.env.AI_IMAGE_CHECK ?? '');
+
+/**
+ * One generated picture for a meal, exercise or plan cover (none when the admin uploads them).
+ * A review model compares it with what it should show; a clear mismatch (a missing food, extra
+ * chicken, a wrong pose, broken anatomy) is made once more with the problem named. The second
+ * picture is kept either way, so a plan is never left without one.
+ */
+export const pictureFor = async (source: MediaSource, request: PictureRequest | string, signal: AbortSignal): Promise<MediaResult> => {
   if (source === 'admin_upload') return { url: null, costUsd: 0 };
-  const stockSubject = typeof subject.stock === 'string' ? coverStockSubject(subject.stock) : subject.stock;
-  if (source === 'stock') return stockPhoto(stockSubject, signal);
-  if (source === 'stock_or_ai') {
-    const stock = await stockPhoto(stockSubject, signal);
-    if (stock.url) return stock;
+  const { prompt, expected, size } = typeof request === 'string' ? { prompt: request, expected: '', size: '1024x1024' as const } : request;
+  let image = await generateImage(prompt, signal, size);
+  let costUsd = image.costUsd;
+  let picture = await compactPicture(image.data, 'image/png');
+  let note: string | undefined;
+  if (expected && checkPictures()) {
+    try {
+      const check = await checkImage(expected, picture, signal);
+      costUsd += check.costUsd;
+      if (!check.matches) {
+        image = await generateImage(`${prompt}\n\nThe last attempt was wrong: ${check.problem} Fix exactly that.`, signal, size);
+        costUsd += image.costUsd;
+        picture = await compactPicture(image.data, 'image/png');
+        note = `made again: ${check.problem}`;
+      }
+    } catch {
+      // A failed check keeps the first picture.
+    }
   }
-  const image = await generateImage(subject.prompt, signal);
-  return { url: await savePicture(image.data, 'image/png'), costUsd: image.costUsd };
+  return { url: await saveUpload(picture.data, picture.mimeType), costUsd, ...(note ? { note } : {}) };
 };

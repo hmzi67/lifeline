@@ -3,10 +3,13 @@
 export const PLAN_KINDS = ['diet', 'exercise'] as const;
 export type PlanKind = (typeof PLAN_KINDS)[number];
 
-/** Where a batch gets its images (and exercise videos) from. */
-/** stock_or_ai: try a stock match first and generate with AI when there is none. */
-export const MEDIA_SOURCES = ['ai_generated', 'stock', 'stock_or_ai', 'admin_upload'] as const;
+/** Where a batch gets its pictures from: generated to match the real meal or exercise, or uploaded by an admin. */
+export const MEDIA_SOURCES = ['ai_generated', 'admin_upload'] as const;
 export type MediaSource = (typeof MEDIA_SOURCES)[number];
+
+/** A batch's saved source as it works now: older batches could choose stock photos, which are no longer used. */
+export const mediaSourceOf = (saved: string | null | undefined): MediaSource =>
+  saved === 'ai_generated' || saved === 'stock' || saved === 'stock_or_ai' ? 'ai_generated' : 'admin_upload';
 
 export const BATCH_STATUS = {
   queued: 'queued',

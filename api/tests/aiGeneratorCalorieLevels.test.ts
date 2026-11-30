@@ -6,7 +6,7 @@ import { buildJobSpecs, calorieLevelRange, createBatchSchema } from '../src/serv
 import { dailyCalories } from '../src/services/aiGenerator/validate';
 
 const diet = (settings: object, planCount = 3) =>
-  createBatchSchema.safeParse({ kind: 'diet', mediaSource: 'stock', planCount, settings: { goals: ['weight_loss'], dietTypes: ['Traditional'], gender: 'female', ...settings } });
+  createBatchSchema.safeParse({ kind: 'diet', mediaSource: 'ai_generated', planCount, settings: { goals: ['weight_loss'], dietTypes: ['Traditional'], gender: 'female', ...settings } });
 
 describe('a diet batch with several calorie levels', () => {
   it('gives each plan one level as a range of 100 kcal either side', () => {

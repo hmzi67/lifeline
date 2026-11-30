@@ -75,39 +75,20 @@ const stepLabel = (entry: LogStep) => {
 /** "AI calls a tool" lines just repeat the next line, so they are hidden. */
 const visibleSteps = (log: GenerationJob['log']) => (log ?? []).filter((entry) => !(entry.type === 'model' && /^calls /.test(entry.summary)));
 
-const MEDIA_LABELS: Record<MediaSource, string> = {
+/** Older batches could use stock photos; their labels stay readable in the history. */
+const MEDIA_LABELS: Record<string, string> = {
     ai_generated: 'AI-generated',
     stock: 'Stock (Pixabay)',
     stock_or_ai: 'Stock, else AI-generated',
     admin_upload: 'I will upload',
 };
 
-/** Which cards a media source turns on: AI and Stock can be picked together (stock first, AI when no match). */
-const mediaCardOn = (source: MediaSource, card: MediaSource) =>
-    card === 'ai_generated' ? source === 'ai_generated' || source === 'stock_or_ai' : card === 'stock' ? source === 'stock' || source === 'stock_or_ai' : source === card;
-
-const nextMediaSource = (source: MediaSource, card: MediaSource): MediaSource => {
-    if (card === 'admin_upload') return 'admin_upload';
-    const ai = mediaCardOn(source, 'ai_generated');
-    const stock = mediaCardOn(source, 'stock');
-    const nextAi = card === 'ai_generated' ? !ai : ai;
-    const nextStock = card === 'stock' ? !stock : stock;
-    if (nextAi && nextStock) return 'stock_or_ai';
-    if (nextStock) return 'stock';
-    if (nextAi) return 'ai_generated';
-    return source; // keep at least one picked
-};
-
 const MEDIA_OPTIONS: { value: MediaSource; title: string; detail: (s: GeneratorStatus | null) => string }[] = [
     {
         value: 'ai_generated',
         title: 'AI-generated',
-        detail: (s) => `OpenAI makes a cover, meal photos and pictures for exercises that lack their own (about $${(s?.imageCostUsd ?? 0.02).toFixed(2)} each). No videos.`,
-    },
-    {
-        value: 'stock',
-        title: 'Stock (Pixabay)',
-        detail: () => 'Free stock photos, plus short stock videos for new exercises. Matches can be loose.',
+        detail: (s) =>
+            `OpenAI makes each meal exactly as the plan serves it (its foods and amounts) and each exercise done with correct form, plus a cover (about $${(s?.imageCostUsd ?? 0.02).toFixed(2)} each). No videos.`,
     },
     {
         value: 'admin_upload',
@@ -220,7 +201,6 @@ const ServiceStatus: React.FC<{ status: GeneratorStatus | null }> = ({ status })
     const items = [
         { name: 'OpenAI', ok: status.openai, missing: 'Plans will wait in the queue until OPENAI_API_KEY is set on the server.' },
         { name: 'USDA', ok: status.usda, missing: 'Diet plans need USDA_API_KEY for nutrition.' },
-        { name: 'Pixabay', ok: status.pixabay, missing: 'Stock media needs PIXABAY_API_KEY.' },
     ];
     const problems = items.filter((item) => !item.ok);
     return (
@@ -518,32 +498,25 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
             </Field>
 
             <div>
-                <span className="block text-sm font-medium text-gray-700 mb-2">Pictures and videos</span>
-                <div className="grid md:grid-cols-3 gap-3">
+                <span className="block text-sm font-medium text-gray-700 mb-2">Pictures</span>
+                <div className="grid md:grid-cols-2 gap-3">
                     {MEDIA_OPTIONS.map((option) => {
-                        const unavailable = option.value === 'stock' && !status?.pixabay;
-                        const on = mediaCardOn(mediaSource, option.value);
+                        const on = mediaSource === option.value;
                         return (
                             <button
                                 key={option.value}
                                 type="button"
-                                disabled={unavailable}
-                                onClick={() => setMediaSource(nextMediaSource(mediaSource, option.value))}
+                                onClick={() => setMediaSource(option.value)}
                                 className={`text-left p-4 rounded-xl border-2 transition-colors ${
                                     on ? 'border-cyan-500 bg-cyan-50' : 'border-gray-200 bg-white hover:border-cyan-300'
-                                } disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-gray-200`}
+                                }`}
                             >
                                 <span className="block font-semibold text-gray-900 text-sm">{option.title}</span>
-                                <span className="block text-xs text-gray-600 mt-1">{unavailable ? 'Not available: PIXABAY_API_KEY is not set on the server.' : option.detail(status)}</span>
+                                <span className="block text-xs text-gray-600 mt-1">{option.detail(status)}</span>
                             </button>
                         );
                     })}
                 </div>
-                <p className="text-xs text-gray-500 mt-2">
-                    {mediaSource === 'stock_or_ai'
-                        ? 'Both picked: a stock photo is used when Pixabay has a match, otherwise OpenAI makes one (about $' + (status?.imageCostUsd ?? 0.02).toFixed(2) + ' each). New exercises also get stock videos.'
-                        : 'Tip: pick both AI-generated and Stock to try Pixabay first and fall back to AI pictures.'}
-                </p>
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

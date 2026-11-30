@@ -39,7 +39,7 @@ jest.mock('../src/services/aiGenerator/dietTools', () => ({
   saveRejectedDietPlan: (...args: unknown[]) => mockSaveRejectedDietPlan(...args),
 }));
 const mockPictureFor = jest.fn();
-jest.mock('../src/services/aiGenerator/media', () => ({ pictureFor: (...args: unknown[]) => mockPictureFor(...args), stockVideo: jest.fn() }));
+jest.mock('../src/services/aiGenerator/media', () => ({ pictureFor: (...args: unknown[]) => mockPictureFor(...args) }));
 
 import { runPlanJob } from '../src/services/aiGenerator/agent';
 import { JobError } from '../src/services/aiGenerator/worker';
@@ -461,7 +461,7 @@ describe('pictures', () => {
       return { url: null, costUsd: 0, note: 'none' };
     });
 
-    const outcome = await runPlanJob({ ...ctx, stopClock, batch: { ...ctx.batch, mediaSource: 'stock' } } as any);
+    const outcome = await runPlanJob({ ...ctx, stopClock, batch: { ...ctx.batch, mediaSource: 'ai_generated' } } as any);
 
     expect(mockPictureFor).toHaveBeenCalled();
     expect(outcome.status).toBe('succeeded');
@@ -493,10 +493,10 @@ describe('pictures', () => {
     mockPrisma.exercisePlan = { update: jest.fn(async () => ({})), findUnique: jest.fn(async () => ({ image: 'http://localhost:3000/uploads/image/cover.jpg' })) };
     savesPlanWith(['Squat', 'Lunge']);
     oneSaveThenApproved();
-    // No stock photo shows a squat: it is left empty, never filled with another photo.
-    mockPictureFor.mockResolvedValue({ url: null, costUsd: 0, note: 'No matching stock photo for "squat exercise".' });
+    // The squat picture failed: it is left empty, never filled with another photo.
+    mockPictureFor.mockResolvedValue({ url: null, costUsd: 0, note: 'Image generation failed.' });
 
-    const outcome = await runPlanJob({ ...ctx, batch: { ...ctx.batch, mediaSource: 'stock' } } as any);
+    const outcome = await runPlanJob({ ...ctx, batch: { ...ctx.batch, mediaSource: 'ai_generated' } } as any);
 
     expect(outcome.status).toBe('needs_attention');
     expect(outcome.message).toMatch(/1 exercise has no picture yet: Squat\. Add them on this page before publishing, or press Retry\./);

@@ -17,7 +17,6 @@ describe('which users a diet plan suits', () => {
 describe('Fill the gaps texts', () => {
     it('estimates about $0.10 a plan, plus pictures when AI makes them', () => {
         expect(planCostText(3, 'ai_generated', 0.04)).toBe('About $0.30 for 3 plans, plus pictures (about $0.04 each when made by AI).');
-        expect(planCostText(1, 'stock', 0.04)).toBe('About $0.10 for 1 plan (stock pictures are free).');
         expect(planCostText(2, 'admin_upload', 0.04)).toBe('About $0.20 for 2 plans (you add the pictures yourself).');
     });
 

@@ -45,7 +45,7 @@ describe('status', () => {
     const previous = process.env.PIXABAY_API_KEY;
     delete process.env.PIXABAY_API_KEY;
     const body = await (await fetch(`${base}/status`)).json();
-    expect(body.data.pixabay).toBe(false);
+    expect(body.data.pixabay).toBeUndefined();
     expect(body.data.choices.dietGoals).toEqual(['weight_loss', 'weight_gain', 'build_muscle', 'modify_diet', 'manage_stress', 'intermittent_fasting']);
     expect(body.data.choices.freeFrom).toEqual(['Dairy', 'Gluten', 'Eggs', 'Fish']);
     expect(body.data.choices.exerciseGoals).toContain('weight_loss');

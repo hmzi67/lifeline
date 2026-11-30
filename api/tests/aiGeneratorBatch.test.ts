@@ -38,7 +38,7 @@ describe('batch input', () => {
   it('accepts an exercise batch and fills in defaults', () => {
     const parsed = createBatchSchema.parse({
       kind: 'exercise',
-      mediaSource: 'stock',
+      mediaSource: 'ai_generated',
       planCount: 3,
       settings: { levels: ['beginner'], focusAreas: ['Full Body'] },
     });
@@ -77,7 +77,7 @@ describe('job specs', () => {
   it('spreads plans over every picked combination before repeating one', () => {
     const input = createBatchSchema.parse({
       kind: 'exercise',
-      mediaSource: 'stock',
+      mediaSource: 'ai_generated',
       planCount: 5,
       settings: { levels: ['beginner', 'advanced'], focusAreas: ['Legs', 'Back'] },
     });
@@ -95,7 +95,7 @@ describe('job specs', () => {
   it('gives every diet plan the calorie range and who it is for', () => {
     const input = createBatchSchema.parse({
       kind: 'diet',
-      mediaSource: 'stock',
+      mediaSource: 'ai_generated',
       planCount: 2,
       settings: { goals: ['weight_loss'], dietTypes: ['Keto', 'Paleo'], caloriesMin: 1500, caloriesMax: 1800, gender: 'male' },
     });
@@ -195,7 +195,7 @@ describe('publishing exercise plans safely', () => {
 
 describe('weekly free day', () => {
   const diet = (settings: Record<string, unknown> = {}) =>
-    createBatchSchema.parse({ kind: 'diet', mediaSource: 'stock', planCount: 1, settings: { goals: ['weight_loss'], dietTypes: ['Keto'], ...settings } });
+    createBatchSchema.parse({ kind: 'diet', mediaSource: 'ai_generated', planCount: 1, settings: { goals: ['weight_loss'], dietTypes: ['Keto'], ...settings } });
 
   it('is on unless the admin turns it off, and reaches every plan', () => {
     expect(buildJobSpecs(diet())[0]).toMatchObject({ freeDay: true });

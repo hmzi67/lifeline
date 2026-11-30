@@ -25,12 +25,12 @@ export const COST_PER_PLAN_USD = 0.1;
 
 /**
  * "About $0.30 for 3 plans, plus pictures (about $0.02 each when made by AI)." for the Fill the
- * gaps prefill. Stock pictures are free; with "I will upload" there are none.
+ * gaps prefill. With "I will upload" there are none.
  */
 export const planCostText = (plans: number, mediaSource: string, imageCostUsd: number | undefined): string => {
     const text = `About $${(plans * COST_PER_PLAN_USD).toFixed(2)} for ${plans} plan${plans === 1 ? '' : 's'}`;
     if (mediaSource === 'admin_upload') return `${text} (you add the pictures yourself).`;
-    if (mediaSource === 'stock') return `${text} (stock pictures are free).`;
+
     return `${text}, plus pictures (about $${(imageCostUsd ?? 0.02).toFixed(2)} each when made by AI).`;
 };
 

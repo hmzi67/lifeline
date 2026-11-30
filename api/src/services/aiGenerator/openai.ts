@@ -19,9 +19,10 @@ export const aiSettings = () => ({
   priceInPerM: num(process.env.AI_PRICE_INPUT_PER_M, 0.75),
   priceOutPerM: num(process.env.AI_PRICE_OUTPUT_PER_M, 4.5),
   imageModel: process.env.AI_IMAGE_MODEL || 'gpt-image-2',
-  imageQuality: process.env.AI_IMAGE_QUALITY || 'low',
+  /** medium: 'low' pictures looked artificial next to real food and people. */
+  imageQuality: process.env.AI_IMAGE_QUALITY || 'medium',
   /** Estimated USD per generated image (images are billed by token; this keeps tracking simple). */
-  imageCostUsd: num(process.env.AI_IMAGE_COST_USD, 0.02),
+  imageCostUsd: num(process.env.AI_IMAGE_COST_USD, 0.05),
 });
 
 export const isOpenAiConfigured = () => !!aiSettings().apiKey;
@@ -97,12 +98,15 @@ export const chat = async (
   };
 };
 
-/** Generates one square image and returns its bytes (PNG). */
-export const generateImage = async (prompt: string, signal: AbortSignal): Promise<{ data: Buffer; costUsd: number }> => {
+/** Picture sizes gpt-image takes: square for meals and exercises, landscape for plan covers. */
+export type ImageSize = '1024x1024' | '1536x1024';
+
+/** Generates one image and returns its bytes (PNG). */
+export const generateImage = async (prompt: string, signal: AbortSignal, size: ImageSize = '1024x1024'): Promise<{ data: Buffer; costUsd: number }> => {
   const settings = aiSettings();
   const payload = await post(
     '/images/generations',
-    { model: settings.imageModel, prompt, size: '1024x1024', quality: settings.imageQuality, n: 1 },
+    { model: settings.imageModel, prompt, size, quality: settings.imageQuality, n: 1 },
     signal,
   );
   const b64 = payload?.data?.[0]?.b64_json;
@@ -113,4 +117,48 @@ export const generateImage = async (prompt: string, signal: AbortSignal): Promis
   const download = await fetch(url, { signal });
   if (!download.ok) throw new JobError(`Could not download the generated image (${download.status}).`, true, settings.imageCostUsd);
   return { data: Buffer.from(await download.arrayBuffer()), costUsd: settings.imageCostUsd };
+};
+
+/**
+ * Asks the review model whether a picture shows what it should (the meal's foods and amounts, the
+ * exercise's position). Replies { matches, problem } as JSON; on any failure the picture is kept.
+ */
+export const checkImage = async (
+  expected: string,
+  image: { data: Buffer; mimeType: 'image/png' | 'image/jpeg' },
+  signal: AbortSignal,
+): Promise<{ matches: boolean; problem: string; costUsd: number }> => {
+  const settings = aiSettings();
+  const result = await chat(
+    {
+      model: settings.criticModel,
+      json: true,
+      maxOutputTokens: 400,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text:
+                'Does this photo show what was asked for? Judge only clear mismatches a user would notice: a food or amount that is ' +
+                'missing, extra or clearly wrong; meat that looks pale, smooth or plastic, or raw-looking vegetables inside a cooked dish; ' +
+                'a wrong exercise or position, unsafe form, or broken anatomy; text or a watermark; ' +
+                'an illustration instead of a photo. Small differences in colour, plate or background are fine. ' +
+                'Reply as JSON {"matches": boolean, "problem": string} (problem: one short sentence, empty when it matches).\n\nAsked for:\n' +
+                expected,
+            },
+            { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data.toString('base64')}`, detail: 'low' } },
+          ],
+        } as unknown as ChatMessage,
+      ],
+    },
+    signal,
+  );
+  try {
+    const reply = JSON.parse(String(result.message.content ?? '{}')) as { matches?: unknown; problem?: unknown };
+    return { matches: reply.matches !== false, problem: typeof reply.problem === 'string' ? reply.problem : '', costUsd: result.costUsd };
+  } catch {
+    return { matches: true, problem: '', costUsd: result.costUsd };
+  }
 };

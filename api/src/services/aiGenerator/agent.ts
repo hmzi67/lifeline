@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { CONTENT_STATUS } from '../../utils/contentStatus.js';
 import { dropJobDraft, dropUnusedDraftExercises } from './batchService.js';
-import { exerciseGoalText, genderText, goalText, hasFreeDay, JOB_STATUS, LIMITS, MediaSource, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
+import { exerciseGoalText, genderText, goalText, hasFreeDay, JOB_STATUS, LIMITS, MediaSource, mediaSourceOf, OPEN_PROBLEMS_HEADING, PendingMedia, ReviewData } from './constants.js';
 import { describeDietPlan, dietToolDefinitions, loadMealTypes, runDietTool, saveRejectedDietPlan } from './dietTools.js';
 import { cuisineName, dietRulebook } from './dietRules.js';
 import {
@@ -16,8 +16,8 @@ import {
   library,
   runExerciseTool,
 } from './exerciseTools.js';
-import { pictureFor, stockVideo } from './media.js';
-import { coverStockSubject, exerciseStockSubject, mealStockSubject } from './stockSearch.js';
+import { pictureFor } from './media.js';
+import { coverPicture, exercisePicture, ingredientsFromRecipe, MealIngredient, mealPicture } from './picturePrompts.js';
 import { aiSettings, chat, ChatMessage, ToolDefinition } from './openai.js';
 import { BEGINNER_MAX_REPS, BEGINNER_MAX_SETS, caloriesText, describeRules, DietSpec, ExerciseRules, mealSizeText, sessionBand } from './validate.js';
 import { macroTargets, targetsText } from './macros.js';
@@ -417,7 +417,19 @@ const review = async (
 /** True when a picture/video link is missing or points at another site instead of our /uploads. */
 export const needsOwnPicture = (url: string | null | undefined) => !url || !/\/uploads\//.test(url);
 
-/** Pictures (and stock videos) for what this job made. Failures only add notes. */
+/** The equipment an exercise is labelled with (tags.equipment), for its picture. */
+const equipmentOf = (tags: unknown): string[] => {
+  const list = (tags as { equipment?: unknown } | null)?.equipment;
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === "string" && item !== "none") : [];
+};
+
+/** The position an exercise is labelled with (tags.position: standing, seated or floor). */
+const positionOf = (tags: unknown): string | null => {
+  const position = (tags as { position?: unknown } | null)?.position;
+  return typeof position === "string" ? position : null;
+};
+
+/** Pictures for what this job made, all generated. Failures only add notes. */
 const addMedia = async (
   state: AgentState,
   kind: string,
@@ -475,13 +487,12 @@ const addMedia = async (
     (await attempt('plan cover', () =>
       pictureFor(
         source,
-        {
-          prompt: `Bright, appetising, realistic photo for a ${kind === 'exercise' ? 'fitness workout plan' : 'healthy meal plan'} called "${plan.name}". No text, no logos.`,
-          stock:
-            kind === 'exercise'
-              ? coverStockSubject(`${String(state.spec.focusArea ?? '')} workout`, 'exercise')
-              : coverStockSubject(`${String(state.spec.dietType ?? '')} healthy food`, 'food'),
-        },
+        coverPicture({
+          name: plan.name,
+          kind: kind === 'exercise' ? 'exercise' : 'diet',
+          about: String((kind === 'exercise' ? state.spec.focusArea : state.spec.dietType) ?? ''),
+          cuisine: kind === 'exercise' ? null : cuisineName((state.spec as { cuisine?: string }).cuisine),
+        }),
         signal
       )
     ));
@@ -530,7 +541,7 @@ const addMedia = async (
       }
       const exercise = await prisma.exercise.findUnique({
         where: { id },
-        select: { name: true, image: true, videoUrl: true, status: true },
+        select: { name: true, description: true, tags: true, image: true, videoUrl: true, status: true },
       });
       if (!exercise?.name) continue;
       const live = exercise.status === CONTENT_STATUS.published;
@@ -545,23 +556,17 @@ const addMedia = async (
           (await attempt(`image: ${exercise.name}`, () =>
             pictureFor(
               source,
-              {
-                prompt: `Realistic photo of a person doing the exercise "${exercise.name}" with correct form, plain gym background. No text.`,
-                stock: exerciseStockSubject(exercise.name ?? ''),
-              },
+              exercisePicture({
+                name: exercise.name ?? '',
+                description: exercise.description,
+                gender: typeof state.spec.gender === 'string' ? state.spec.gender : null,
+                equipment: equipmentOf(exercise.tags),
+                position: positionOf(exercise.tags),
+              }),
               signal
             )
           ));
         if (image) await keep('image', image);
-      }
-      // Videos only from stock: generated exercise videos often show wrong technique.
-      if ((source === 'stock' || source === 'stock_or_ai') && needsOwnPicture(exercise.videoUrl)) {
-        const video =
-          (live && alreadyMade[id]?.videoUrl) ||
-          (await attempt(`video: ${exercise.name}`, () =>
-            stockVideo(exerciseStockSubject(exercise.name ?? ''), signal)
-          ));
-        if (video) await keep('videoUrl', video);
       }
     }
     const held = Object.keys(pending).length;
@@ -577,16 +582,15 @@ const addMedia = async (
   // One picture per distinct meal name in the plan.
   const meals = await prisma.dietPlanMeal.findMany({
     where: { day: { dietId: state.planId } },
-    select: { id: true, name: true, recipe: true },
+    select: { id: true, name: true, recipe: true, portionSize: true },
   });
   const byName = new Map<string, string[]>();
-  const madeWith = new Map<string, string>();
+  // The recipe starts with "- ingredient: 120 g" lines: the picture shows exactly those foods and amounts.
+  const madeWith = new Map<string, { ingredients: MealIngredient[]; portionSize: string | null; recipe: string | null }>();
   for (const meal of meals) {
     byName.set(meal.name, [...(byName.get(meal.name) ?? []), meal.id]);
-    // The recipe starts with "- ingredient: 120 g" lines; the main ones tell the picture what is on the plate.
-    const items = [...(meal.recipe ?? '').matchAll(/^- (.+?): \d+ (?:g|grams)$/gm)].map(m => m[1]);
-    if (items.length && !madeWith.has(meal.name))
-      madeWith.set(meal.name, items.slice(0, 5).join(', '));
+    if (!madeWith.has(meal.name))
+      madeWith.set(meal.name, { ingredients: ingredientsFromRecipe(meal.recipe), portionSize: meal.portionSize, recipe: meal.recipe });
   }
   const cuisine = cuisineName((state.spec as { cuisine?: string }).cuisine);
   // Same meal name in the original plan: same dish, same picture.
@@ -610,16 +614,10 @@ const addMedia = async (
       notes.push('Cost cap reached; some meals got no picture.');
       break;
     }
-    const image = await attempt(`meal: ${name}`, () =>
-      pictureFor(
-        source,
-        {
-          prompt: `Realistic overhead food photo of the ${cuisine} home-cooked dish "${name}"${madeWith.get(name) ? ` (made with ${madeWith.get(name)})` : ''}, served the way it is eaten in a ${cuisine} home, in local tableware, natural light. Only this dish and its usual sides. No text.`,
-          stock: mealStockSubject(name),
-        },
-        signal
-      )
-    );
+    const request = mealPicture({ name, cuisine, ...madeWith.get(name) });
+    // An amount that can't be real (2 g of egg) is a data error the admin should fix.
+    if (request.warnings?.length) notes.push(`"${name}": check the amount of ${request.warnings.join(', ')}.`);
+    const image = await attempt(`meal: ${name}`, () => pictureFor(source, request, signal));
     if (image)
       await prisma.dietPlanMeal.updateMany({ where: { id: { in: ids } }, data: { image } });
   }
@@ -855,7 +853,7 @@ export const runPlanJob: JobHandler = async (ctx: JobContext): Promise<JobOutcom
       where: { id: ctx.job.id },
       data: { lockedAt: new Date() },
     });
-    const source = (ctx.batch.mediaSource as MediaSource) ?? 'admin_upload';
+    const source = mediaSourceOf(ctx.batch.mediaSource);
     const mediaNotes = overBudget()
       ? ['Cost cap reached; no pictures added.']
       : await addMedia(

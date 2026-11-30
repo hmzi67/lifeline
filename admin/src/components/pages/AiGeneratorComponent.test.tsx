@@ -12,7 +12,6 @@ vi.mock('@/services/aiGeneratorService', () => ({ aiGeneratorService }));
 const status = {
   openai: true,
   usda: true,
-  pixabay: true,
   models: { agent: 'test-model' },
   imageCostUsd: 0.02,
   limits: { maxPlansPerBatch: 30, maxCostCapUsd: 100 },

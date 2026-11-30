@@ -161,7 +161,7 @@ describe('making one meal again', () => {
   });
 
   it('gets a picture from the batch\'s source for the new dish', async () => {
-    mockPrisma.aiGenerationBatch.findUnique.mockResolvedValue({ id: 'b1', kind: 'diet', mediaSource: 'stock', costUsd: 0, costCapUsd: null });
+    mockPrisma.aiGenerationBatch.findUnique.mockResolvedValue({ id: 'b1', kind: 'diet', mediaSource: 'ai_generated', costUsd: 0, costCapUsd: null });
     mockPictureFor.mockResolvedValue({ url: '/uploads/anda.jpg', costUsd: 0 });
     mockChat.mockResolvedValue(newMeal('Anda bhurji with roti'));
 
@@ -177,7 +177,7 @@ describe('making one meal again', () => {
     mockPrisma.aiGenerationJob.findFirst.mockResolvedValueOnce(job({ status: 'running' }));
     await expect(regenerateMeal('b1', 'p1', 'm1')).rejects.toMatchObject({ httpStatus: 409 });
 
-    mockPrisma.aiGenerationBatch.findUnique.mockResolvedValueOnce({ id: 'b1', kind: 'diet', mediaSource: 'stock', costUsd: 5, costCapUsd: 5 });
+    mockPrisma.aiGenerationBatch.findUnique.mockResolvedValueOnce({ id: 'b1', kind: 'diet', mediaSource: 'ai_generated', costUsd: 5, costCapUsd: 5 });
     await expect(regenerateMeal('b1', 'p1', 'm1')).rejects.toMatchObject({ httpStatus: 409, code: 'COST_CAP' });
 
     expect(mockChat).not.toHaveBeenCalled();
