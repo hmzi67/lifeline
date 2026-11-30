@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { getMediaCategory } from '../middleware/upload.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
-import { cheatDayDate, cheatDayEligibility, MAX_CHEAT_ENTRY_KCAL } from '../services/cheatDayEligibility.js';
+import { cheatDayDate, cheatDayEligibility, cheatEntryDay, localDayOf, MAX_CHEAT_ENTRY_KCAL, userTimeZone } from '../services/cheatDayEligibility.js';
 
 /** "Sunday 7 December" for messages. */
 const dayName = (key: string) => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -146,14 +146,14 @@ export const logCheatDay = async (req: Request, res: Response): Promise<void> =>
     }
 
     // A cheat day is earned by following the diet plan for a week; until then nothing is logged.
-    // The user's local day (current builds send it). Older builds send none: their meals keep no
-    // saved day and are placed by when they were logged, as before.
+    // The user's local day: current builds send it; for older builds it is today in the time zone
+    // their phone reported with its push token (UTC only when none is known), and it is saved either way.
     const sentDay = req.body.date === undefined ? null : cheatDayDate(req.body.date);
     if (req.body.date !== undefined && !sentDay) {
       res.status(400).json({ success: false, message: 'Cheat meals can only be logged for today.' });
       return;
     }
-    const day = sentDay ?? new Date().toISOString().slice(0, 10);
+    const day = sentDay ?? localDayOf(new Date(), await userTimeZone(userId));
     const tooBig = entryTooBig(nutrient(calories, true));
     if (tooBig) {
       res.status(400).json({ success: false, code: 'CHEAT_ENTRY_TOO_BIG', message: tooBig });
@@ -197,7 +197,7 @@ export const logCheatDay = async (req: Request, res: Response): Promise<void> =>
         fat: nutrient(fat) ?? null,
         loggedAt: new Date(),
         // The local day it belongs to, for one cheat day a week and its ceiling.
-        date: sentDay ? new Date(`${sentDay}T00:00:00Z`) : null
+        date: new Date(`${day}T00:00:00Z`)
       },
       include: {
         user: {
@@ -297,7 +297,7 @@ export const updateCheatDay = async (req: Request, res: Response): Promise<void>
     });
 
     // An edit can take the day over its ceiling too; the app says so, as it does when logging.
-    const editedDay = cheatDay.date ? cheatDay.date.toISOString().slice(0, 10) : cheatDay.loggedAt?.toISOString().slice(0, 10);
+    const editedDay = cheatDay.userId ? cheatEntryDay(cheatDay, cheatDay.date ? null : await userTimeZone(cheatDay.userId)) : null;
     const dayState = editedDay && cheatDay.userId ? await cheatDayEligibility(cheatDay.userId, editedDay) : null;
     res.status(200).json({
       success: true,

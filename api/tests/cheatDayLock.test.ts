@@ -5,6 +5,7 @@ const mockPrisma: any = {
   cheatDay: { create: jest.fn() },
 };
 const mockEligibility = jest.fn();
+const mockTimeZone = jest.fn();
 
 jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(() => mockPrisma) }));
 jest.mock('../src/config/database', () => ({ prisma: mockPrisma }));
@@ -12,6 +13,9 @@ jest.mock('../src/services/cheatDayEligibility', () => ({
   cheatDayEligibility: (...args: unknown[]) => mockEligibility(...args),
   // The date check is real; the tests' dates are within a day of the faked clock.
   cheatDayDate: jest.requireActual('../src/services/cheatDayEligibility').cheatDayDate,
+  localDayOf: jest.requireActual('../src/services/cheatDayEligibility').localDayOf,
+  cheatEntryDay: jest.requireActual('../src/services/cheatDayEligibility').cheatEntryDay,
+  userTimeZone: (...args: unknown[]) => mockTimeZone(...args),
   MAX_CHEAT_ENTRY_KCAL: 5000,
 }));
 
@@ -34,6 +38,7 @@ beforeEach(() => {
   mockPrisma.user.findUnique.mockResolvedValue({ id: 'u1' });
   mockPrisma.cheatDay.create.mockReset().mockResolvedValue({ id: 'cd1' });
   mockEligibility.mockReset();
+  mockTimeZone.mockReset().mockResolvedValue(null);
 });
 
 describe('logCheatDay', () => {
@@ -69,5 +74,19 @@ describe('logCheatDay', () => {
     expect(mockEligibility).toHaveBeenCalledWith('u1', '2026-11-29');
     expect(mockPrisma.cheatDay.create).toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(201);
+  });
+
+  it('puts a meal from a build that sends no day on the local day of the user, and saves that day', async () => {
+    // 01:30 on 30 November in Pakistan is still 29 November in UTC.
+    jest.setSystemTime(new Date('2026-11-29T20:30:00Z'));
+    mockTimeZone.mockResolvedValue('Asia/Karachi');
+    mockEligibility.mockResolvedValue({ eligible: true, streakDays: 7, required: 7, hasActivePlan: true });
+    const res = mockResponse();
+
+    await logCheatDay(request({}), res);
+
+    expect(mockEligibility).toHaveBeenCalledWith('u1', '2026-11-30');
+    expect(mockPrisma.cheatDay.create.mock.calls[0][0].data.date).toEqual(new Date('2026-11-30T00:00:00Z'));
+    jest.setSystemTime(new Date('2026-11-29T10:00:00Z'));
   });
 });

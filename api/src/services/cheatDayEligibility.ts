@@ -1,6 +1,7 @@
 import { prisma } from '../config/database.js';
 import { userSafeTarget } from '../utils/portionScale.js';
 import { openPlanDay } from '../utils/planDays.js';
+import { isValidTimeZone, localDateAndHour } from './missedActivityReminders.js';
 
 /** Days in a row the diet plan must be followed to earn a cheat day, and the most often there is one. */
 export const CHEAT_DAY_STREAK = 7;
@@ -55,9 +56,22 @@ export const cheatDayDate = (value: unknown, now = new Date()): string | null =>
 export const cheatDayCeiling = (steady: number | null | undefined): number =>
   Math.round(((steady && steady > 0 ? steady : FALLBACK_STEADY_KCAL) * (1 + CHEAT_DAY_ALLOWANCE)) / 10) * 10;
 
-/** The local day a cheat entry belongs to: its saved day, or (older entries) the UTC day it was logged. */
-export const cheatEntryDay = (entry: { date?: Date | null; loggedAt?: Date | null }): string | null =>
-  entry.date ? keyOf(entry.date) : entry.loggedAt ? keyOf(entry.loggedAt) : null;
+/** The time zone the user's phone last reported (saved with its push token), if any. */
+export const userTimeZone = async (userId: string): Promise<string | null> => {
+  const row = await prisma.appSetting.findUnique({ where: { id: `user:${userId}:timezone` }, select: { value: true } });
+  return row?.value && isValidTimeZone(row.value) ? row.value : null;
+};
+
+/** `instant`'s calendar day in `timeZone`, or its UTC day when the zone is unknown. */
+export const localDayOf = (instant: Date, timeZone: string | null | undefined): string =>
+  timeZone ? localDateAndHour(instant, timeZone).date : keyOf(instant);
+
+/**
+ * The local day a cheat entry belongs to: its saved day, or (entries from builds that sent no day)
+ * the day it was logged in the user's time zone. UTC put a meal eaten at 2 AM in Pakistan on the day before.
+ */
+export const cheatEntryDay = (entry: { date?: Date | null; loggedAt?: Date | null }, timeZone?: string | null): string | null =>
+  entry.date ? keyOf(entry.date) : entry.loggedAt ? localDayOf(entry.loggedAt, timeZone) : null;
 
 type Inputs = {
   today: string;
@@ -115,7 +129,7 @@ export const cheatDayEligibility = async (userId: string, today: string): Promis
     orderBy: { startedAt: 'desc' },
     select: { id: true, startedAt: true, currentDay: true, dayOpensOn: true, diet: { select: { calories: true, freeDayEvery: true } } },
   });
-  const target = await userSafeTarget(userId);
+  const [target, timeZone] = await Promise.all([userSafeTarget(userId), userTimeZone(userId)]);
   const ceiling = cheatDayCeiling(target?.maintenance ?? plan?.diet.calories);
 
   const windowStart = dayStart(addDays(today, -2 * CHEAT_DAY_STREAK));
@@ -155,10 +169,10 @@ export const cheatDayEligibility = async (userId: string, today: string): Promis
   const add = (day: string | null, kcal: number | null) => day && eatenOn.set(day, (eatenOn.get(day) ?? 0) + (kcal ?? 0));
   mealLogs.forEach((log) => add(keyOf(log.date), log.calories));
   foodLogs.forEach((log) => add(keyOf(log.date), log.calories));
-  cheats.forEach((entry) => add(cheatEntryDay(entry), entry.calories));
+  cheats.forEach((entry) => add(cheatEntryDay(entry, timeZone), entry.calories));
   const cheatDays = new Map<string, number>();
   for (const entry of cheats) {
-    const day = cheatEntryDay(entry);
+    const day = cheatEntryDay(entry, timeZone);
     if (day) cheatDays.set(day, eatenOn.get(day) ?? 0);
   }
 

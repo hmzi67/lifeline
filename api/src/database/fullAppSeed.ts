@@ -189,6 +189,8 @@ function mealsForDay(day: number, planIndex: number, mealTypeMap: Record<string,
   const calorieShift = planIndex === 0 ? -80 : planIndex === 1 ? 180 : 20;
   const style = planIndex === 2 ? 'with olive oil and herbs' : planIndex === 1 ? 'with extra protein' : 'with light dressing';
 
+  // No pictures: one stock photo per meal type showed every breakfast as the same French toast.
+  // Give each dish its own with fixSharedMealPhotos.ts or the admin Diet editor.
   return [
     {
       mealTypeId: mealTypeMap.Breakfast,
@@ -196,7 +198,7 @@ function mealsForDay(day: number, planIndex: number, mealTypeMap: Record<string,
       calories: 390 + calorieShift,
       portionSize: planIndex === 1 ? '1 large bowl' : '1 bowl',
       recipe: `Prepare ${breakfastBases[i].toLowerCase()} and serve ${style}.`,
-      image: image('photo-1484723091739-30a097e8f929'),
+      image: null,
     },
     {
       mealTypeId: mealTypeMap.Lunch,
@@ -204,7 +206,7 @@ function mealsForDay(day: number, planIndex: number, mealTypeMap: Record<string,
       calories: 520 + calorieShift,
       portionSize: planIndex === 1 ? '1 large plate' : '1 plate',
       recipe: `Combine ${proteins[i]}, ${carbs[i]}, and ${vegetables[i]} ${style}.`,
-      image: image('photo-1543353071-087092ec393a'),
+      image: null,
     },
     {
       mealTypeId: mealTypeMap.Dinner,
@@ -212,7 +214,7 @@ function mealsForDay(day: number, planIndex: number, mealTypeMap: Record<string,
       calories: 610 + calorieShift,
       portionSize: planIndex === 1 ? '1 large serving' : '1 serving',
       recipe: `Cook ${proteins[(i + 10) % 30]} with ${vegetables[(i + 8) % 30]} and serve beside ${carbs[(i + 6) % 30]}.`,
-      image: image('photo-1547592180-85f173990554'),
+      image: null,
     },
     {
       mealTypeId: mealTypeMap.Snack,
@@ -220,7 +222,7 @@ function mealsForDay(day: number, planIndex: number, mealTypeMap: Record<string,
       calories: 210 + Math.round(calorieShift / 2),
       portionSize: '1 snack',
       recipe: `Portion ${snacks[i]} for a steady-energy snack.`,
-      image: image('photo-1505253716362-afaea1d3d1af'),
+      image: null,
     },
     {
       mealTypeId: mealTypeMap['Pre-Workout'],
@@ -228,7 +230,7 @@ function mealsForDay(day: number, planIndex: number, mealTypeMap: Record<string,
       calories: 230 + Math.round(calorieShift / 2),
       portionSize: '1 small serving',
       recipe: `Use ${carbs[(i + 12) % 30]} as a light training fuel portion 45 minutes before exercise.`,
-      image: image('photo-1505576399279-565b52d4ac71'),
+      image: null,
     },
     {
       mealTypeId: mealTypeMap['Post-Workout'],
@@ -236,7 +238,7 @@ function mealsForDay(day: number, planIndex: number, mealTypeMap: Record<string,
       calories: 290 + calorieShift,
       portionSize: '1 recovery serving',
       recipe: `Pair ${proteins[(i + 18) % 30]} with fruit or yogurt after training.`,
-      image: image('photo-1553530666-ba11a7da3888'),
+      image: null,
     },
   ];
 }
