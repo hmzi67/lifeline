@@ -2,7 +2,8 @@ import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { dayAfter, menuDayFor } from '../utils/planDays.js';
-import { portionFactor, userCalorieTarget } from '../utils/portionScale.js';
+import { userCalorieTarget } from '../utils/portionScale.js';
+import { adaptDay, dayLimit, isCurrentDate, loadDayIntake, mealKcal, openMenuDayId } from '../utils/dayFit.js';
 
 const prismaClient = prisma as any;
 
@@ -113,7 +114,8 @@ export const logMeal = async (req: Request, res: Response): Promise<void> => {
           id: String(mealId),
         },
         include: {
-          day: true,
+          // The day's meals give its portion factor.
+          day: { include: { dietPlanMeals: { select: { id: true, calories: true, mealType: { select: { name: true } } } } } },
           mealType: true,
         },
       }),
@@ -139,11 +141,25 @@ export const logMeal = async (req: Request, res: Response): Promise<void> => {
       }
     }
 
-    // The meal as this user eats it: the plan's portions fitted to their daily calories, the same
-    // number the app showed. Only meals without calories take the app's number.
-    const plan = await prisma.dietPlan.findUnique({ where: { id: activePlan.dietId }, select: { calories: true } });
-    const factor = portionFactor(await userCalorieTarget(userId), plan?.calories);
-    const mealCalories = meal.calories !== null ? Math.round(meal.calories * factor) : Number.isFinite(Number(calories)) ? Number(calories) : null;
+    // The meal as this user eats it, the same number the app showed: its day's portions fitted to
+    // their daily calories and, on the day they are on today, the meals left made smaller when
+    // other food ate into the day (utils/dayFit.ts). Only meals without calories take the app's number.
+    const plan = await prisma.dietPlan.findUnique({
+      where: { id: activePlan.dietId },
+      select: { calories: true, duration: true, dietPlanDays: { select: { id: true, dayNumber: true, dietPlanMeals: { select: { id: true } } } } },
+    });
+    const target = await userCalorieTarget(userId);
+    const dayKey = dateOnlyString(logDate);
+    const onOpenDay = !!plan?.dietPlanDays && isCurrentDate(dayKey) && openMenuDayId(activePlan, plan.dietPlanDays, plan.duration, dayKey) === meal.day.id;
+    const day = adaptDay({
+      meals: meal.day.dietPlanMeals ?? [meal],
+      target,
+      limit: dayLimit(target, plan?.calories),
+      intake: onOpenDay ? await loadDayIntake(userId, dayKey) : null,
+      // Logging it again replaces its log, so it counts as not eaten yet.
+      skipMealId: meal.id,
+    });
+    const mealCalories = meal.calories !== null ? mealKcal(day, meal) : Number.isFinite(Number(calories)) ? Number(calories) : null;
 
     const payload = {
       userId,

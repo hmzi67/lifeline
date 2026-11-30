@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     AlertTriangle,
     ArrowLeft,
@@ -24,16 +24,19 @@ import {
     aiGeneratorService,
     type BatchPlan,
     type BatchStatus,
+    type CoverageRow,
     type GenerationBatch,
     type GenerationJob,
     type GeneratorStatus,
     type JobStatus,
     type MediaSource,
     type PlanKind,
+    type PlanCoverage,
     type PlanPreview,
 } from '@/services/aiGeneratorService';
 import AiPlanPreview from './AiPlanPreview';
 import { calorieWarnings, usualCaloriesHint } from '@/lib/planCalories';
+import { levelChipText, planCostText, suitsCaloriesText } from '@/lib/planCoverage';
 
 // ─── Labels ───────────────────────────────────────────────────────────────────
 
@@ -236,7 +239,10 @@ const ServiceStatus: React.FC<{ status: GeneratorStatus | null }> = ({ status })
 
 // ─── New batch form ───────────────────────────────────────────────────────────
 
-const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch: GenerationBatch) => void }> = ({ status, onCreated }) => {
+/** What "Fill the gaps" puts in the diet form: one goal and gender, one plan per missing calorie level. */
+type DietPrefill = { key: number; goal: string; gender: string; levels: number[] };
+
+const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch: GenerationBatch) => void; prefill?: DietPrefill | null }> = ({ status, onCreated, prefill }) => {
     const [kind, setKind] = useState<PlanKind>('exercise');
     const [mediaSource, setMediaSource] = useState<MediaSource>('ai_generated');
     const [planCount, setPlanCount] = useState('3');
@@ -265,6 +271,19 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
     const [mealsPerDay, setMealsPerDay] = useState('4');
     const [cuisine, setCuisine] = useState('');
     const [freeDay, setFreeDay] = useState(true);
+    /** Set by "Fill the gaps": one plan per level, each day within 100 kcal of it (instead of min and max). */
+    const [calorieLevels, setCalorieLevels] = useState<number[]>([]);
+
+    useEffect(() => {
+        if (!prefill) return;
+        setKind('diet');
+        setGoals([prefill.goal]);
+        setGender(prefill.gender);
+        setCalorieLevels(prefill.levels);
+        setPlanCount(String(prefill.levels.length));
+        setCaloriesMin('');
+        setCaloriesMax('');
+    }, [prefill]);
 
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
@@ -280,7 +299,7 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
         event.preventDefault();
         setError('');
         const optional = (v: string) => (v.trim() ? v.trim() : undefined);
-        if (kind === 'diet') {
+        if (kind === 'diet' && !calorieLevels.length) {
             const [min, max] = [optional(caloriesMin), optional(caloriesMax)];
             if (!min !== !max) return setError('Enter both min and max calories, or leave both empty.');
             if (min && max && Number(min) > Number(max)) return setError('Min calories must not be more than max calories.');
@@ -308,8 +327,12 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                       dietTypes,
                       gender,
                       ...(freeFrom.length ? { freeFrom } : {}),
-                      caloriesMin: optional(caloriesMin) ? Number(caloriesMin) : undefined,
-                      caloriesMax: optional(caloriesMax) ? Number(caloriesMax) : undefined,
+                      ...(calorieLevels.length
+                          ? { calorieLevels }
+                          : {
+                                caloriesMin: optional(caloriesMin) ? Number(caloriesMin) : undefined,
+                                caloriesMax: optional(caloriesMax) ? Number(caloriesMax) : undefined,
+                            }),
                       days: Number(days),
                       mealsPerDay: Number(mealsPerDay),
                       cuisine: optional(cuisine),
@@ -425,13 +448,37 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                         </Field>
                     )}
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        <Field label="Min calories per day" hint="Leave both empty to base it on the goal">
-                            <NumberInput value={caloriesMin} onChange={setCaloriesMin} min={1200} max={4500} placeholder="e.g. 1600" />
-                        </Field>
-                        <Field label="Max calories per day" hint="Every day stays between min and max">
-                            <NumberInput value={caloriesMax} onChange={setCaloriesMax} min={1200} max={4500} placeholder="e.g. 1900" />
-                        </Field>
-                        {(calorieNotes.length > 0 || usualCaloriesHint(goals, status?.goalCalories, goalLabel)) && (
+                        {calorieLevels.length > 0 ? (
+                            <div className="col-span-2 md:col-span-4 rounded-xl border border-cyan-200 bg-cyan-50 p-3" role="group" aria-label="Calorie levels">
+                                <span className="block text-sm font-medium text-gray-700">Calories per day</span>
+                                <p className="text-xs text-gray-600 mt-0.5">One plan for each level, in turn. Every day of a plan stays within 100 kcal of its level.</p>
+                                <div className="flex flex-wrap items-center gap-2 mt-2">
+                                    {calorieLevels.map((level) => (
+                                        <span key={level} className="px-2.5 py-1 rounded-full bg-white border border-cyan-300 text-xs text-cyan-800">
+                                            {level} kcal
+                                        </span>
+                                    ))}
+                                    <button type="button" onClick={() => setCalorieLevels([])} className="text-xs text-cyan-700 underline">
+                                        Use a min and max instead
+                                    </button>
+                                </div>
+                                {count > 0 && count < calorieLevels.length && (
+                                    <p className="text-xs text-amber-700 mt-2">
+                                        {calorieLevels.length} levels but only {count} plan{count === 1 ? '' : 's'}, so {calorieLevels.length - count === 1 ? 'one level gets' : `${calorieLevels.length - count} levels get`} no plan.
+                                    </p>
+                                )}
+                            </div>
+                        ) : (
+                            <>
+                                <Field label="Min calories per day" hint="Leave both empty to base it on the goal">
+                                    <NumberInput value={caloriesMin} onChange={setCaloriesMin} min={1200} max={4500} placeholder="e.g. 1600" />
+                                </Field>
+                                <Field label="Max calories per day" hint="Every day stays between min and max">
+                                    <NumberInput value={caloriesMax} onChange={setCaloriesMax} min={1200} max={4500} placeholder="e.g. 1900" />
+                                </Field>
+                            </>
+                        )}
+                        {!calorieLevels.length && (calorieNotes.length > 0 || usualCaloriesHint(goals, status?.goalCalories, goalLabel)) && (
                             <div className="col-span-2 md:col-span-4 -mt-2 text-xs">
                                 {calorieNotes.length > 0 ? (
                                     calorieNotes.map((note) => (
@@ -513,6 +560,11 @@ const NewBatchForm: React.FC<{ status: GeneratorStatus | null; onCreated: (batch
                     You picked {combos} combinations but only {count} plans, so some combinations get no plan.
                 </p>
             )}
+            {kind === 'diet' && calorieLevels.length > 0 && count > 0 && (
+                <p className="text-sm text-gray-700">
+                    {planCostText(count, mediaSource, status?.imageCostUsd)} Nothing starts until you press Generate.
+                </p>
+            )}
             {error && <p className="text-sm text-red-600">{error}</p>}
 
             <button
@@ -558,7 +610,7 @@ const settingsText = (batch: GenerationBatch) => {
                   (s.dietTypes ?? []).join(', '),
                   `${s.days} days`,
                   s.gender && s.gender !== 'all' ? (GENDER_LABELS[s.gender] ?? s.gender) : '',
-                  s.caloriesMin && s.caloriesMax ? `${s.caloriesMin}-${s.caloriesMax} kcal` : '',
+                  s.calorieLevels?.length ? `${s.calorieLevels.join(', ')} kcal` : s.caloriesMin && s.caloriesMax ? `${s.caloriesMin}-${s.caloriesMax} kcal` : '',
               ];
     return parts.filter(Boolean).join(' · ');
 };
@@ -590,7 +642,7 @@ const BatchList: React.FC<{ batches: GenerationBatch[]; onOpen: (id: string) => 
 
 const specText = (job: GenerationJob) => {
     const s = job.spec ?? {};
-    if (s.kind === 'diet') return `${GOAL_LABELS[s.goal] ?? s.goal} · ${s.dietType}${s.variant > 1 ? ` · variant ${s.variant}` : ''}`;
+    if (s.kind === 'diet') return `${GOAL_LABELS[s.goal] ?? s.goal} · ${s.dietType}${s.calorieLevel ? ` · ${s.calorieLevel} kcal` : ''}${s.variant > 1 ? ` · variant ${s.variant}` : ''}`;
     return `${capital(s.level ?? '')} · ${s.focusArea}${s.variant > 1 ? ` · variant ${s.variant}` : ''}`;
 };
 
@@ -852,7 +904,17 @@ const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchI
         const pictureWarning = noPictures.length
             ? `\n\nThese still have no picture, so the app shows an empty space instead:\n${noPictures.map((line) => `• ${line}`).join('\n')}`
             : '';
-        if (!window.confirm(`Publish ${count} plan${count === 1 ? '' : 's'}? Users will see ${count === 1 ? 'it' : 'them'} in the app.${warning}${pictureWarning}`)) return;
+        // Diet plans: which users the plan fits once its portions are fitted to their calories.
+        const suits =
+            batch?.kind === 'diet'
+                ? [...picked].flatMap((id) => {
+                      const plan = planById.get(id);
+                      const text = suitsCaloriesText(plan?.calories);
+                      return text ? [`• ${plan?.name ?? 'Plan'}: ${text.charAt(0).toLowerCase()}${text.slice(1)}.`] : [];
+                  })
+                : [];
+        const suitsText = suits.length ? `\n\n${suits.join('\n')}` : '';
+        if (!window.confirm(`Publish ${count} plan${count === 1 ? '' : 's'}? Users will see ${count === 1 ? 'it' : 'them'} in the app.${warning}${suitsText}${pictureWarning}`)) return;
         run(async () => {
             const result = await aiGeneratorService.publish(batchId, planIds);
             const extras = [
@@ -1026,6 +1088,127 @@ const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchI
 const countJobs = (jobs: GenerationJob[]) =>
     jobs.reduce<Partial<Record<JobStatus, number>>>((acc, job) => ({ ...acc, [job.status]: (acc[job.status] ?? 0) + 1 }), {});
 
+// ─── Plan coverage ────────────────────────────────────────────────────────────
+
+/**
+ * For each diet goal and gender: how many app users have a published plan near their own daily
+ * calories, and the calorie levels new plans should be written at. "Fill the gaps" fills in the
+ * diet form; nothing is made until the admin presses Generate.
+ */
+const PlanCoverageSection: React.FC<{ onFill: (row: CoverageRow) => void }> = ({ onFill }) => {
+    const [coverage, setCoverage] = useState<PlanCoverage | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+
+    const load = useCallback(async () => {
+        setLoading(true);
+        try {
+            setCoverage(await aiGeneratorService.coverage());
+            setError('');
+        } catch (err) {
+            setError(handleApiError(err));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        load();
+    }, [load]);
+
+    const rows = (coverage?.rows ?? []).filter((row) => row.users > 0);
+
+    return (
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+                <div>
+                    <h2 className="text-lg font-semibold text-gray-900">Plan coverage</h2>
+                    <p className="text-sm text-gray-500">
+                        How many app users have a published diet plan close to the calories they need a day. “Covered” plans fit with portions made bigger or smaller; a “close fit” needs
+                        hardly any change.
+                    </p>
+                </div>
+                <button type="button" onClick={load} className="p-2 rounded-lg text-gray-500 hover:bg-gray-100" title="Refresh coverage">
+                    <RefreshCw className="w-4 h-4" />
+                </button>
+            </div>
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            {loading && !coverage ? (
+                <div className="flex justify-center py-4">
+                    <Loader2 className="w-5 h-5 animate-spin text-cyan-500" />
+                </div>
+            ) : coverage && !rows.length ? (
+                <p className="text-sm text-gray-500 py-2">No app users with a daily calorie target yet. This table fills in once people finish the questions in the app.</p>
+            ) : rows.length ? (
+                <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                        <thead>
+                            <tr className="text-left text-xs text-gray-500 border-b border-gray-100">
+                                <th className="py-2 pr-3 font-medium">Goal</th>
+                                <th className="py-2 pr-3 font-medium">For</th>
+                                <th className="py-2 pr-3 font-medium">Users</th>
+                                <th className="py-2 pr-3 font-medium">Covered</th>
+                                <th className="py-2 pr-3 font-medium">Close fit</th>
+                                <th className="py-2 pr-3 font-medium">Missing calorie levels</th>
+                                <th className="py-2 font-medium" />
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-50">
+                            {rows.map((row) => {
+                                const who = row.gender === 'female' ? 'Women' : 'Men';
+                                const goal = GOAL_LABELS[row.goal] ?? row.goal;
+                                return (
+                                    <tr key={`${row.goal}-${row.gender}`} aria-label={`${goal}, ${who}`}>
+                                        <td className="py-2 pr-3 text-gray-900">{goal}</td>
+                                        <td className="py-2 pr-3 text-gray-700">{who}</td>
+                                        <td className="py-2 pr-3 text-gray-700">{row.users}</td>
+                                        <td className="py-2 pr-3" title={`${row.covered} of ${row.users} users`}>
+                                            <span className={row.coveredPercent >= 80 ? 'text-emerald-700' : row.coveredPercent >= 50 ? 'text-amber-700' : 'text-red-600'}>{row.coveredPercent}%</span>
+                                        </td>
+                                        <td className="py-2 pr-3 text-gray-700" title={`${row.wellCovered} of ${row.users} users`}>
+                                            {row.wellCoveredPercent}%
+                                        </td>
+                                        <td className="py-2 pr-3">
+                                            {row.levels.length ? (
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {row.levels.map((level) => (
+                                                        <span key={level.calories} className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-xs text-amber-800 whitespace-nowrap">
+                                                            {levelChipText(level)}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <span className="text-xs text-emerald-700">None, everyone has a close plan</span>
+                                            )}
+                                        </td>
+                                        <td className="py-2 text-right">
+                                            {row.levels.length > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onFill(row)}
+                                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-cyan-500 text-cyan-700 text-xs font-medium hover:bg-cyan-50 whitespace-nowrap"
+                                                    aria-label={`Fill the gaps for ${goal}, ${who}`}
+                                                >
+                                                    <Wand2 className="w-3.5 h-3.5" /> Fill the gaps
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                    {coverage && coverage.usersSkipped > 0 && (
+                        <p className="text-xs text-gray-500 mt-2">
+                            {coverage.usersSkipped} user{coverage.usersSkipped === 1 ? ' is' : 's are'} not counted: their answers don&apos;t give a daily calorie target, a goal, or female or male.
+                        </p>
+                    )}
+                </div>
+            ) : null}
+        </div>
+    );
+};
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 const AiGeneratorComponent: React.FC = () => {
@@ -1034,6 +1217,13 @@ const AiGeneratorComponent: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [openBatchId, setOpenBatchId] = useState<string | null>(null);
+    const [prefill, setPrefill] = useState<DietPrefill | null>(null);
+    const formRef = useRef<HTMLDivElement>(null);
+
+    const fillGaps = (row: CoverageRow) => {
+        setPrefill({ key: Date.now(), goal: row.goal, gender: row.gender, levels: row.levels.map((level) => level.calories) });
+        formRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    };
 
     const loadBatches = useCallback(async () => {
         try {
@@ -1065,7 +1255,9 @@ const AiGeneratorComponent: React.FC = () => {
 
     return (
         <div className="space-y-6">
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
+            <PlanCoverageSection onFill={fillGaps} />
+
+            <div ref={formRef} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 space-y-4">
                 <div>
                     <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
                         <Sparkles className="w-5 h-5 text-cyan-500" /> Generate plans
@@ -1075,7 +1267,7 @@ const AiGeneratorComponent: React.FC = () => {
                     </p>
                 </div>
                 <ServiceStatus status={status} />
-                <NewBatchForm status={status} onCreated={(batch) => setOpenBatchId(batch.id)} />
+                <NewBatchForm status={status} prefill={prefill} onCreated={(batch) => setOpenBatchId(batch.id)} />
             </div>
 
             <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">

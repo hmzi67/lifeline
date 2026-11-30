@@ -4,7 +4,8 @@ import { Request, Response } from 'express';
 import { isPublished } from '../utils/contentStatus.js';
 import { dayAfter, dayKeyOf, localDayKey } from '../utils/planDays.js';
 import { withMealsInTimeOrder } from '../utils/mealOrder.js';
-import { portionFactor, scalePlanWithDays, userCalorieTarget } from '../utils/portionScale.js';
+import { userCalorieTarget } from '../utils/portionScale.js';
+import { AdaptedDay, adaptDay, dayLimit, fitPlanWithDays, loadDayIntake, openMenuDayId } from '../utils/dayFit.js';
 import { userExcludedFoods, withExcludedNote } from '../services/planAllergens.js';
 import { forExclusions } from '../utils/planFit.js';
 
@@ -59,8 +60,23 @@ export const getUserActiveDietPlan = async (req: Request, res: Response): Promis
       return;
     }
 
-    // The plan as this user eats it: portions fitted to their daily calories.
-    const fitted = activePlan.diet ? scalePlanWithDays(activePlan.diet, portionFactor(await userCalorieTarget(userId), activePlan.diet.calories)) : null;
+    // The plan as this user eats it: each day's portions fitted to their daily calories, and the
+    // day they are on (at ?date=YYYY-MM-DD, their today; the server's without it) adapted to what
+    // they ate, so the meals left still fit the day. Logging a meal stores the same number.
+    const target = await userCalorieTarget(userId);
+    let adapted: { dayId: string; day: AdaptedDay } | null = null;
+    let dayNote: string | null = null;
+    if (activePlan.diet) {
+      const dayKey = localDayKey(req.query?.date);
+      const dayId = openMenuDayId(activePlan, activePlan.diet.dietPlanDays, activePlan.diet.duration, dayKey);
+      const openDay = activePlan.diet.dietPlanDays.find((day) => day.id === dayId);
+      if (openDay) {
+        const day = adaptDay({ meals: openDay.dietPlanMeals, target, limit: dayLimit(target, activePlan.diet.calories), intake: await loadDayIntake(userId, dayKey) });
+        adapted = { dayId: openDay.id, day };
+        dayNote = day.dayNote;
+      }
+    }
+    const fitted = activePlan.diet ? fitPlanWithDays(activePlan.diet, target, adapted) : null;
     // With a note on each meal that holds a food the user excludes, and on the plan.
     const excluded = await userExcludedFoods(userId);
     const diet = fitted && excluded.length
@@ -73,8 +89,9 @@ export const getUserActiveDietPlan = async (req: Request, res: Response): Promis
     res.status(200).json({
       success: true,
       // Each day's meals in the order they are eaten (breakfast first), as the app lists them.
+      // dayNote: why today's meals are smaller (or that they won't fit), for the plan screen.
       data: diet
-        ? { ...activePlan, diet: { ...diet, dietPlanDays: withMealsInTimeOrder(diet.dietPlanDays ?? []) } }
+        ? { ...activePlan, diet: { ...diet, dietPlanDays: withMealsInTimeOrder(diet.dietPlanDays ?? []) }, dayNote, dayNoteFor: adapted?.dayId ?? null }
         : activePlan,
       message: 'Active diet plan retrieved successfully'
     });

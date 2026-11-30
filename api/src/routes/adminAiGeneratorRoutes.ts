@@ -23,6 +23,7 @@ import { ALLERGENS } from '../utils/allergens.js';
 import type { ReviewData } from '../services/aiGenerator/constants.js';
 import { aiSettings, isOpenAiConfigured } from '../services/aiGenerator/openai.js';
 import { regenerateMeal } from '../services/aiGenerator/regenerateMeal.js';
+import { planCoverage } from '../services/aiGenerator/coverage.js';
 import { inMealTimeOrder } from '../utils/mealOrder.js';
 
 /** Admin API for the AI plan generator: start batches, follow them, publish or discard drafts. */
@@ -61,6 +62,11 @@ router.get('/status', (_req: Request, res: Response) => {
       limits: { maxPlansPerBatch: LIMITS.maxPlansPerBatch, maxCostCapUsd: LIMITS.maxCostCapUsd },
     },
   });
+});
+
+// GET /api/admin/ai-generator/coverage - How many users per diet goal and gender have a published plan near their calories, and the calorie levels still missing
+router.get('/coverage', async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await planCoverage() });
 });
 
 // POST /api/admin/ai-generator/batches - Queue a batch of plans
@@ -102,7 +108,7 @@ router.get('/batches/:id', async (req: Request<{ id: string }>, res: Response) =
   const planSelect = { id: true, name: true, status: true, image: true, description: true } as const;
   const plans =
     batch.kind === 'diet'
-      ? await prisma.dietPlan.findMany({ where: { aiBatchId: batch.id }, select: planSelect })
+      ? await prisma.dietPlan.findMany({ where: { aiBatchId: batch.id }, select: { ...planSelect, calories: true } })
       : await prisma.exercisePlan.findMany({ where: { aiBatchId: batch.id }, select: planSelect });
   res.json({ success: true, data: { ...batch, plans } });
 });

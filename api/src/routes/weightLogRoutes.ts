@@ -5,6 +5,7 @@ import authenticate from '../middleware/authenticate.js';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { validateBody } from '../middleware/validateRequest.js';
 import { weightLogBody } from '../validators/trackingSchemas.js';
+import { reviewTargetAdjustmentSafely } from '../utils/targetAdjustment.js';
 
 const router = Router();
 
@@ -57,6 +58,8 @@ router.post('/', validateBody(weightLogBody), async (req: Request, res: Response
       update: { weight, unit, loggedAt: new Date() },
       select: { date: true, weight: true, unit: true },
     });
+    // A filled-in day may show the target needs a nudge (never fails the save).
+    await reviewTargetAdjustmentSafely(userId);
     res.status(201).json({ success: true, data: log });
   } catch (error) {
     console.error('Create weight log error:', error);

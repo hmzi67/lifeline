@@ -1,12 +1,41 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
-import { portionFactor, scaleMeal, scalePlan, viewerCalorieTarget } from '../utils/portionScale.js';
+import { portionFactor, scalePlan, userCalorieTarget, viewerUserId } from '../utils/portionScale.js';
+import { AdaptedDay, adaptDay, currentDayIntake, dayFactor, dayLimit, fitMeal } from '../utils/dayFit.js';
 import { refreshPlanAllergens } from '../services/planAllergens.js';
 
-/** A meal (with its day and plan) as the signed-in app user eats it. */
-const forViewer = <M extends { calories: number | null; day: { diet: { calories: number | null } } }>(meal: M, target: number | null): M => {
-  const factor = portionFactor(target, meal.day.diet.calories);
-  return { ...scaleMeal(meal, factor), day: { ...meal.day, diet: scalePlan(meal.day.diet, factor) } };
+type DayMeal = { id: string; calories: number | null };
+type ViewedMeal = { id: string; calories: number | null; day: { diet: { calories: number | null }; dietPlanMeals?: DayMeal[] } };
+
+/**
+ * A meal (with its day and plan) as the signed-in app user eats it: fitted with its day's own
+ * factor (`dayMeals` are the whole day), and adapted when `adapted` is the day they are on today.
+ * The day's meal list, loaded only for that factor, is left out of the answer.
+ */
+const forViewer = <M extends ViewedMeal>(meal: M, target: number | null, dayMeals: DayMeal[], adapted?: AdaptedDay | null): M => {
+  const day = adapted ?? { dayFactor: dayFactor(target, dayMeals), shrink: 1, logged: new Map<string, number>() };
+  const { dietPlanMeals: _dayMeals, ...dayRest } = meal.day;
+  return { ...fitMeal(day, meal), day: { ...dayRest, diet: scalePlan(meal.day.diet, portionFactor(target, meal.day.diet.calories), target) } } as M;
+};
+
+/** The signed-in app user and their daily target (both null for guests and admins). */
+const viewerTarget = async (req: Request): Promise<{ viewer: string | null; target: number | null }> => {
+  const viewer = await viewerUserId(req);
+  return { viewer, target: viewer ? await userCalorieTarget(viewer) : null };
+};
+
+/**
+ * A meal by id for the signed-in user. With `?date=YYYY-MM-DD` (their today) and the meal on the
+ * day they are on in their active plan, it is adapted to what they ate, as logging it would store.
+ */
+const mealForViewer = async <M extends ViewedMeal & { day: { id: string; dietId: string } }>(req: Request, meal: M): Promise<M> => {
+  const { viewer, target } = await viewerTarget(req);
+  const dayMeals = meal.day.dietPlanMeals ?? [meal];
+  if (!viewer) return forViewer(meal, target, dayMeals);
+  const date = typeof req.query?.date === 'string' ? req.query.date : null;
+  const intake = await currentDayIntake(viewer, meal.day.dietId, meal.day.id, date);
+  const adapted = intake ? adaptDay({ meals: dayMeals, target, limit: dayLimit(target, meal.day.diet.calories), intake }) : null;
+  return forViewer(meal, target, dayMeals, adapted);
 };
 
 // Get all meals for a specific day
@@ -26,10 +55,11 @@ export const getDietPlanMeals = async (req: Request, res: Response): Promise<voi
       }
     });
 
-    const target = await viewerCalorieTarget(req);
+    const { target } = await viewerTarget(req);
     res.status(200).json({
       success: true,
-      data: meals.map((meal) => forViewer(meal, target)),
+      // These are the whole day, so they give its factor.
+      data: meals.map((meal) => forViewer(meal, target, meals)),
       message: 'Diet plan meals retrieved successfully'
     });
   } catch (error) {
@@ -53,7 +83,9 @@ export const getDietPlanMealById = async (req: Request, res: Response): Promise<
         mealType: true,
         day: {
           include: {
-            diet: true
+            diet: true,
+            // The day's meals give its factor.
+            dietPlanMeals: { select: { id: true, calories: true } }
           }
         }
       }
@@ -69,7 +101,7 @@ export const getDietPlanMealById = async (req: Request, res: Response): Promise<
 
     res.status(200).json({
       success: true,
-      data: forViewer(meal, await viewerCalorieTarget(req)),
+      data: await mealForViewer(req, meal),
       message: 'Diet plan meal retrieved successfully'
     });
   } catch (error) {

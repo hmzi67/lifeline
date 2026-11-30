@@ -54,6 +54,31 @@ export interface BatchPlan {
     status: 'draft' | 'published';
     image: string | null;
     description: string | null;
+    /** Diet plans: the daily calories the plan is written for. */
+    calories?: number | null;
+}
+
+/** One diet goal and gender on the coverage table (api/src/services/aiGenerator/coverage.ts). */
+export interface CoverageRow {
+    goal: string;
+    gender: 'female' | 'male';
+    users: number;
+    /** Published plans these users can be shown. */
+    plans: number;
+    /** Users with a plan within 0.6-1.67x of their calories, and within 0.85-1.18x (close fit). */
+    covered: number;
+    wellCovered: number;
+    coveredPercent: number;
+    wellCoveredPercent: number;
+    /** Calorie levels new plans should be written at, lowest first, with how many users each helps. */
+    levels: { calories: number; users: number }[];
+}
+
+export interface PlanCoverage {
+    rows: CoverageRow[];
+    usersCounted: number;
+    usersSkipped: number;
+    publishedPlans: number;
 }
 
 export interface GenerationBatch {
@@ -152,6 +177,8 @@ const base = '/admin/ai-generator';
 
 export const aiGeneratorService = {
     status: async () => (await api.get<{ data: GeneratorStatus }>(`${base}/status`)).data.data,
+    /** For each diet goal and gender: how many users have a published plan near their calories, and the levels still missing. */
+    coverage: async () => (await api.get<{ data: PlanCoverage }>(`${base}/coverage`)).data.data,
     listBatches: async () => (await api.get<{ data: GenerationBatch[] }>(`${base}/batches`, { params: { limit: 50 } })).data.data,
     getBatch: async (id: string) => (await api.get<{ data: GenerationBatch }>(`${base}/batches/${id}`)).data.data,
     createBatch: async (input: CreateBatchInput) => (await api.post<{ data: GenerationBatch }>(`${base}/batches`, input)).data.data,

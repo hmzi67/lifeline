@@ -6,7 +6,8 @@ import { SafeTarget, safeTarget } from './safeTarget.js';
 
 /**
  * A diet plan's menu is cooked for the plan's calories. Each user sees it with every portion
- * multiplied by one factor, so a day adds up to what that user needs (their personal target).
+ * multiplied by a factor, so a day adds up to what that user needs (their personal target); each
+ * menu day gets its own factor (utils/dayFit.ts), since a plan's days differ.
  * Factors stay within 0.5-2x, like the generator's own scaling: past that the menu itself is
  * the wrong one, and the plan list puts closer plans first.
  */
@@ -36,7 +37,7 @@ export const scalePortionSize = (portion: string | null | undefined, factor: num
   return `${portion} (${Math.round(factor * 100)}% portion)`;
 };
 
-type ScalableMeal = {
+export type ScalableMeal = {
   calories?: number | null;
   protein?: number | null;
   carbs?: number | null;
@@ -67,18 +68,35 @@ export const scaleMeal = <Meal extends ScalableMeal>(meal: Meal, factor: number)
 
 type ScalablePlan = { calories?: number | null; caloriesMin?: number | null; caloriesMax?: number | null };
 
+/** Whether a plan of `planCalories` can be fitted to `target` without leaving the 0.5-2x range. */
+export const fitsTarget = (target: number | null | undefined, planCalories: number | null | undefined): target is number =>
+  !!target && !!planCalories && target > 0 && planCalories > 0 && target / planCalories >= MIN_FACTOR && target / planCalories <= MAX_FACTOR;
+
 /**
  * A plan's calories for this user, keeping what it was written for in `baseCalories` and the
- * factor in `portionFactor` (the app shows both).
+ * plan-level factor in `portionFactor` (the app shows both). Given the user's `target`, each day
+ * of the menu is fitted to it on its own (utils/dayFit.ts), so the plan shows the target itself.
  */
-export const scalePlan = <Plan extends ScalablePlan>(plan: Plan, factor: number): Plan & { baseCalories: number | null; portionFactor: number } => ({
-  ...plan,
-  calories: times(plan.calories, factor),
-  caloriesMin: times(plan.caloriesMin, factor),
-  caloriesMax: times(plan.caloriesMax, factor),
-  baseCalories: plan.calories ?? null,
-  portionFactor: factor,
-});
+export const scalePlan = <Plan extends ScalablePlan>(
+  plan: Plan,
+  factor: number,
+  target?: number | null,
+): Plan & { baseCalories: number | null; portionFactor: number } => {
+  if (fitsTarget(target, plan.calories)) {
+    const shown = Math.round(target);
+    // Every day is fitted to the target, so the day-to-day range closes up on it.
+    const onTarget = (value: number | null | undefined) => (value === null || value === undefined ? value : shown);
+    return { ...plan, calories: shown, caloriesMin: onTarget(plan.caloriesMin), caloriesMax: onTarget(plan.caloriesMax), baseCalories: plan.calories ?? null, portionFactor: factor };
+  }
+  return {
+    ...plan,
+    calories: times(plan.calories, factor),
+    caloriesMin: times(plan.caloriesMin, factor),
+    caloriesMax: times(plan.caloriesMax, factor),
+    baseCalories: plan.calories ?? null,
+    portionFactor: factor,
+  };
+};
 
 /** A plan with its days and meals, every portion multiplied by `factor`. */
 export const scalePlanWithDays = <Meal extends ScalableMeal, Day extends { dietPlanMeals: Meal[] }, Plan extends ScalablePlan & { dietPlanDays: Day[] }>(
@@ -99,6 +117,8 @@ export const TARGET_ANSWERS = {
   weight: true,
   weightUnit: true,
   goalWeight: true,
+  // Moves the target with the user's real weight trend (targetAdjustment.ts).
+  calorieAdjustment: true,
   typicalDayType: true,
 } as const;
 

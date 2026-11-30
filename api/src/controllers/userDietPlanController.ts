@@ -83,7 +83,7 @@ export const getUserDietPlansByUserId = async (req: Request<{ userId: string }>,
     res.status(200).json({
       success: true,
       data: target
-        ? userDietPlans.map((row) => (row.diet ? { ...row, diet: scalePlan(row.diet, portionFactor(target, row.diet.calories)) } : row))
+        ? userDietPlans.map((row) => (row.diet ? { ...row, diet: scalePlan(row.diet, portionFactor(target, row.diet.calories), target) } : row))
         : userDietPlans,
       message: 'User diet plans retrieved successfully'
     });

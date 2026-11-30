@@ -5,7 +5,7 @@ import type { ToolDefinition } from './openai.js';
 import { lookupFood, nutritionFor } from './usda.js';
 import { balancePlanMacros, macroTargets } from './macros.js';
 import { checkCuisine, cuisineName } from './dietRules.js';
-import { checkDietPlan, dailyCalories, DietDayComputed, DietSpec, scalePortionsToTarget } from './validate.js';
+import { balanceMealShares, checkDietPlan, dailyCalories, DietDayComputed, DietSpec, scalePortionsToTarget } from './validate.js';
 import { existingPlanNames } from './exerciseTools.js';
 import { FREE_DAY_EVERY, hasFreeDay, PLAN_LENGTH_DAYS } from './constants.js';
 import { mealAllergens, planAllergens } from '../../utils/allergens.js';
@@ -152,9 +152,14 @@ export const fitAndCheckDays = async <T extends DraftDays>(spec: DietSpec & { cu
   // Then it shifts grams between protein-rich and other ingredients to hit the macro targets.
   const foods = new Map<string, Awaited<ReturnType<typeof lookupFood>>>();
   for (const day of scaled.plan.days) for (const meal of day.meals) for (const item of meal.ingredients) if (!foods.has(item.name)) foods.set(item.name, await lookupFood(item.name, signal));
-  const balanced = balancePlanMacros(scaled.plan, (n) => foods.get(n) ?? null, macroTargets(spec.goal, spec.dietType), target);
-  const plan = balanced.plan;
-  const changedDays = [...new Set([...scaled.adjusted.map((a) => a.dayNumber), ...balanced.adjusted])].sort((a, b) => a - b);
+  const foodOf = (n: string) => foods.get(n) ?? null;
+  // Meal sizes first (breakfast 20-30%, dinner 25-35%...), then the macros, then the meal sizes
+  // again, since the macro step moves grams between meals. Each step keeps the day's calories.
+  const sized = balanceMealShares(scaled.plan, foodOf);
+  const balanced = balancePlanMacros(sized.plan, foodOf, macroTargets(spec.goal, spec.dietType), target);
+  const resized = balanceMealShares(balanced.plan, foodOf);
+  const plan = resized.plan;
+  const changedDays = [...new Set([...scaled.adjusted.map((a) => a.dayNumber), ...sized.adjusted, ...balanced.adjusted, ...resized.adjusted])].sort((a, b) => a - b);
   const days = changedDays.length ? await computeDays(plan, signal) : firstPass;
   const check = checkDietPlan(spec, days, mealTypes, options);
   check.errors.push(
@@ -224,7 +229,7 @@ export const runDietTool = async (state: AgentState, name: string, args: unknown
     const typeNames = mealTypes.map((t) => t.name);
     const { plan, days, check, changedDays, target } = await fitAndCheckDays(spec as DietSpec & { cuisine?: string }, parsed.data, typeNames, state.ctx.signal);
     const portionsAdjusted = changedDays.length
-      ? `Our code adjusted the portions on day ${changedDays.join(', ')} to hit ${target} kcal and the protein/carb/fat targets; it does this on every save, so focus on the other points.`
+      ? `Our code adjusted the portions on day ${changedDays.join(', ')} to hit ${target} kcal, the protein/carb/fat targets and normal meal sizes; it does this on every save, so focus on the other points.`
       : undefined;
     const taken = (await existingPlanNames(state, 'diet')).get(plan.name.trim().toLowerCase());
     if (taken) check.errors.push(`A plan called "${taken}" already exists. Give this plan a clearly different name.`);

@@ -56,6 +56,21 @@ describe('scaling meals and plans', () => {
     });
   });
 
+  it("shows the user's target as the plan's calories when each day is fitted to it", () => {
+    expect(scalePlan({ id: 'p', calories: 1750, caloriesMin: 1600, caloriesMax: 1900 }, 0.82, 1440)).toEqual({
+      id: 'p',
+      calories: 1440,
+      caloriesMin: 1440,
+      caloriesMax: 1440,
+      baseCalories: 1750,
+      portionFactor: 0.82,
+    });
+    // Within 3% the caption factor stays 1, but the shown calories are still the target.
+    expect(scalePlan({ calories: 1470, caloriesMin: null }, 1, 1440)).toMatchObject({ calories: 1440, caloriesMin: null, portionFactor: 1 });
+    // Past 0.5-2x the days can't reach the target, so the plan shows what they do add up to.
+    expect(scalePlan({ calories: 3000 }, 0.5, 1200).calories).toBe(1500);
+  });
+
   it('scales every meal of every day', () => {
     const plan = scalePlanWithDays({ calories: 2000, dietPlanDays: [{ dayNumber: 1, dietPlanMeals: [meal, { ...meal, calories: 1400 }] }] }, 0.5);
     expect(plan.calories).toBe(1000);

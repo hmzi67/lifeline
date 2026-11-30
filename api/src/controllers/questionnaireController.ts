@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
+import { adjustmentNeedsReset, reviewTargetAdjustmentSafely } from '../utils/targetAdjustment.js';
 
 interface AuthRequest extends Request {
   user?: {
@@ -177,6 +178,12 @@ const upsertQuestionnaire = async (userId: string, data: any) => {
     if (problem) throw new UnsafeGoalError(problem);
   }
 
+  // The weight-trend adjustment belongs to one goal: a new goal starts again from the plain target.
+  if (existing && adjustmentNeedsReset(existing, processedData)) {
+    processedData.calorieAdjustment = 0;
+    processedData.calorieAdjustedAt = null;
+  }
+
   const saved = existing
     ? await prisma.questionnaire.update({ where: { id: existing.id }, data: processedData })
     : await prisma.questionnaire.create({ data: { userId, ...processedData } });
@@ -190,6 +197,8 @@ const upsertQuestionnaire = async (userId: string, data: any) => {
       create: { userId, date, weight: processedData.weight, unit },
       update: { weight: processedData.weight, unit, loggedAt: new Date() },
     });
+    // A new weigh-in may show the target needs a nudge (never fails the save).
+    await reviewTargetAdjustmentSafely(userId);
   }
 
   return saved;

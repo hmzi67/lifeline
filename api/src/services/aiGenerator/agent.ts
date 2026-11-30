@@ -19,7 +19,7 @@ import {
 import { pictureFor, stockVideo } from './media.js';
 import { coverStockSubject, exerciseStockSubject, mealStockSubject } from './stockSearch.js';
 import { aiSettings, chat, ChatMessage, ToolDefinition } from './openai.js';
-import { BEGINNER_MAX_REPS, BEGINNER_MAX_SETS, caloriesText, describeRules, DietSpec, ExerciseRules, sessionBand } from './validate.js';
+import { BEGINNER_MAX_REPS, BEGINNER_MAX_SETS, caloriesText, describeRules, DietSpec, ExerciseRules, mealSizeText, sessionBand } from './validate.js';
 import { macroTargets, targetsText } from './macros.js';
 import {
   loadDietDraft,
@@ -159,6 +159,7 @@ For: ${genderText(spec.gender)}
 Diet type: ${spec.dietType}
 ${freeFromText(spec.freeFrom)}Calories: ${caloriesText(spec as DietSpec)}
 Daily targets: ${targetsText(macroTargets(spec.goal, spec.dietType))}. Our code fine-tunes portions toward these on every save, but your dishes must make them reachable (e.g. a protein dish at most meals for a high-protein plan).
+${mealSizeText(spec.goal)}
 Days: ${spec.days}; meals per day: ${spec.mealsPerDay} using these meal types: ${mealTypes.join(', ')}
 ${hasFreeDay(spec) ? "Every 7th day of the plan is the user's free day; still write normal meals for it.\n" : ''}${dietRulebook(spec.dietType, spec.cuisine)}
 ${spec.brief ? `Admin's notes: ${spec.brief}\n` : ''}${await existingPlansText(state, 'diet')}`;
@@ -282,7 +283,7 @@ ${FORMAT_LIMITS[kind] ?? ''}
 ${Object.entries(types)
   .map(([type, meaning]) => `- [${type}] ${meaning}`)
   .join('\n')}
-Everything else is a "suggestion": variety, repetition, balance, portion sizes, taste, a spice, garnish, drink or side named but not listed, more vegetables, nicer names. Our code already checks calories, protein/carbs/fat, the USDA foods${kind === 'exercise' ? ', session length and exercise labels' : ''}; don't mention those.
+Everything else is a "suggestion": variety, repetition, balance, portion sizes, taste, a spice, garnish, drink or side named but not listed, more vegetables, nicer names. Our code already checks calories, protein/carbs/fat, meal sizes, the USDA foods${kind === 'exercise' ? ', session length and exercise labels' : ''}; don't mention those.
 Most good plans have an empty mustFix list; that is the normal result, not a failure to look hard enough. When unsure, it is a suggestion. An item you would word with "may", "could", "consider" or "if intended" is a suggestion.
 Only list problems. Never list something that is fine, matches a requirement or was done as asked. A rule in the requirements applies only when it is set (true).
 Reply as JSON: {"mustFix": [{"type": string, "problem": string}], "suggestions": string[]} with at most 6 short, specific items in each list.`;

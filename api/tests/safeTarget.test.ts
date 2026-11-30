@@ -76,3 +76,64 @@ describe('safeTarget', () => {
     expect(safeTarget({ ...body, weight: 5 }, now)).toBeNull();
   });
 });
+
+describe('safeTarget with a weight-trend adjustment', () => {
+  const adjusted = (kcal: number, change: object = {}) => safeTarget({ ...body, ...change }, now, kcal)!;
+  const adjustedNote = (t: { notes: { code: string; text: string }[] }) => t.notes.find((note) => note.code === 'adjusted');
+
+  it('has no adjustment and no note by default', () => {
+    expect(target()).toMatchObject({ calories: 1440, adjustmentKcal: 0 });
+    expect(adjustedNote(target())).toBeUndefined();
+  });
+
+  it('raises a losing target but never above what keeps the weight steady', () => {
+    const raised = adjusted(300);
+    expect(raised).toMatchObject({ calories: 1740, adjustmentKcal: 300, mode: 'loss' });
+    // The pace follows the new target: about 70 kcal a day under 1810.
+    expect(raised.weeklyChangeKg).toBe(-0.06);
+    expect(raised.weeksToGoal).toBeGreaterThan(13);
+    expect(adjustedNote(raised)?.text).toBe("We raised your target by 300 kcal because you're losing weight faster than is safe.");
+    expect(adjusted(900).calories).toBe(1810);
+  });
+
+  it('lowers a losing target but keeps the deficit within a quarter and above the safe minimum', () => {
+    // A quarter off 1810 is 1357.5, so only 80 of the 100 can come off.
+    const lowered = adjusted(-100);
+    expect(lowered).toMatchObject({ calories: 1360, adjustmentKcal: -80 });
+    expect(lowered.calories).toBeGreaterThanOrEqual(Math.max(1200, lowered.maintenance * 0.75) - 5);
+    expect(adjustedNote(lowered)?.text).toBe("We lowered your target by 80 kcal because your weight hasn't moved as expected over the last few weeks.");
+    expect(adjusted(-300).calories).toBe(1360);
+    // Already at the safe minimum: nothing changes and no note says otherwise.
+    const low = { dateOfBirth: new Date('1956-01-01'), weight: 50, weightUnit: 'kg', height: 150, heightUnit: 'cm', goalWeight: 45, typicalDayType: 'Mostly at Home' };
+    for (const kcal of [-300, -100, 100, 300]) {
+      expect(adjusted(kcal, low)).toMatchObject({ calories: 1200, adjustmentKcal: 0, floorApplied: true });
+      expect(adjustedNote(adjusted(kcal, low))).toBeUndefined();
+    }
+  });
+
+  it('keeps gaining and muscle targets between the steady amount and 500 over it', () => {
+    const gain = { goal: 'Gain Weight', goalWeight: 72 };
+    expect(adjusted(100, gain)).toMatchObject({ calories: 2180, adjustmentKcal: 100, weeklyChangeKg: 0.34 });
+    expect(adjustedNote(adjusted(100, gain))?.text).toBe("We raised your target by 100 kcal because your weight hasn't gone up as expected over the last few weeks.");
+    expect(adjusted(300, gain).calories).toBe(2310);
+    expect(adjusted(-300, gain).calories).toBe(1810);
+    expect(adjustedNote(adjusted(-100, gain))?.text).toBe("We lowered your target by 100 kcal because you're gaining weight faster than planned.");
+    expect(adjusted(-300, { goal: 'Build Muscle' }).calories).toBe(1810);
+    expect(adjusted(300, { goal: 'Build Muscle' }).calories).toBe(2310);
+  });
+
+  it('keeps a steady target within 150 of the steady amount, and never under it for someone underweight', () => {
+    expect(adjusted(-300, { goal: 'Manage Stress' })).toMatchObject({ calories: 1660, adjustmentKcal: -150, weeklyChangeKg: 0 });
+    expect(adjustedNote(adjusted(-300, { goal: 'Manage Stress' }))?.text).toBe('We lowered your target by 150 kcal because your weight has been creeping up over the last few weeks.');
+    expect(adjusted(300, { goal: 'Manage Stress' }).calories).toBe(1960);
+    const underweight = adjusted(-300, { weight: 48, weightUnit: 'kg', goalWeight: 45 });
+    expect(underweight).toMatchObject({ mode: 'maintain', calories: underweight.maintenance, adjustmentKcal: 0 });
+    expect(adjusted(100, { weight: 48, weightUnit: 'kg', goalWeight: 45 }).adjustmentKcal).toBe(100);
+  });
+
+  it('reads the adjustment saved on the answers unless one is given', () => {
+    expect(target({ calorieAdjustment: 200 })).toMatchObject({ calories: 1640, adjustmentKcal: 200 });
+    expect(safeTarget({ ...body, calorieAdjustment: 200 }, now, 0)!.calories).toBe(1440);
+    expect(target({ calorieAdjustment: null }).calories).toBe(1440);
+  });
+});

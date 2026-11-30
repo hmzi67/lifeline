@@ -35,6 +35,11 @@ const dietSettings = z
     caloriesMax: dailyCalories.optional(),
     /** One number, as admin pages before the range sent it. */
     caloriesPerDay: dailyCalories.optional(),
+    /**
+     * Several calorie levels instead of one range (Fill the gaps on the coverage table): each plan
+     * gets one level, in turn, and its days stay within 100 kcal of it.
+     */
+    calorieLevels: z.array(dailyCalories).min(1).max(LIMITS.maxPlansPerBatch).optional(),
     /** Who the plans are for; each plan saves it as its target gender. */
     gender: z.enum(PLAN_GENDERS).default('all'),
     /** Foods no meal of these plans may contain, for users who don't eat them. */
@@ -54,7 +59,20 @@ const dietSettings = z
   .refine((s) => s.caloriesMin === undefined || s.caloriesMax === undefined || s.caloriesMin <= s.caloriesMax, {
     message: 'Min calories must not be more than max calories',
     path: ['caloriesMax'],
+  })
+  .refine((s) => !s.calorieLevels?.length || (s.caloriesMin === undefined && s.caloriesPerDay === undefined), {
+    message: 'Use either calorie levels or a min and max, not both',
+    path: ['calorieLevels'],
   });
+
+/** How far a calorie level's days may be from it, either way. */
+export const CALORIE_LEVEL_SPREAD = 100;
+
+/** The daily range a plan written for one calorie level keeps its days in (inside 1200-4500). */
+export const calorieLevelRange = (level: number) => ({
+  caloriesMin: Math.max(1200, level - CALORIE_LEVEL_SPREAD),
+  caloriesMax: Math.min(4500, level + CALORIE_LEVEL_SPREAD),
+});
 
 const exerciseSettings = z.object({
   /** Who the plans are for: users with this goal (none: everyone) and this gender. */
@@ -99,8 +117,22 @@ const combinations = <A, B>(as: readonly A[], bs: readonly B[]) => as.flatMap((a
 export const buildJobSpecs = (input: CreateBatchInput): Record<string, unknown>[] => {
   const specs: Record<string, unknown>[] = [];
   if (input.kind === 'diet') {
-    const { goals, dietTypes, ...rest } = input.settings;
+    const { goals, dietTypes, calorieLevels, ...rest } = input.settings;
     const combos = combinations(dietTypes, goals);
+    if (calorieLevels?.length) {
+      // Every level gets a plan before any level gets a second one; diet types and goals take turns.
+      const { caloriesPerDay: _one, caloriesMin: _min, caloriesMax: _max, ...others } = rest;
+      const made = new Map<string, number>();
+      for (let i = 0; i < input.planCount; i++) {
+        const [dietType, goal] = combos[i % combos.length];
+        const level = calorieLevels[i % calorieLevels.length];
+        const key = [dietType, goal, level].join('|');
+        const variant = (made.get(key) ?? 0) + 1;
+        made.set(key, variant);
+        specs.push({ kind: 'diet', ...others, ...calorieLevelRange(level), calorieLevel: level, dietType, goal, variant, position: i + 1, of: input.planCount });
+      }
+      return specs;
+    }
     for (let i = 0; i < input.planCount; i++) {
       const [dietType, goal] = combos[i % combos.length];
       specs.push({ kind: 'diet', ...rest, dietType, goal, variant: Math.floor(i / combos.length) + 1, position: i + 1, of: input.planCount });

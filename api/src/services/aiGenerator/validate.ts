@@ -1,6 +1,7 @@
 import { allergensOf } from '../../utils/allergens.js';
 import type { ExerciseTags } from './constants.js';
 import { Macro, macroProblems, macroTargets, maxPortionGrams } from './macros.js';
+import type { Per100g } from './usda.js';
 /**
  * Deterministic checks on a generated plan. Errors block saving and go back to the agent to fix;
  * warnings are saved with the job for the admin and don't block.
@@ -345,6 +346,148 @@ export const scalePortionsToTarget = <T extends ScalablePlan>(
   return { plan: { ...plan, days } as T, adjusted };
 };
 
+// ---------------------------------------------------------------- meal sizes within a day
+
+export type MealKind = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'workout';
+
+/** Which kind of meal a meal type is ("Breakfast", "Pre-Workout"); anything unknown counts as a snack. */
+export const mealKind = (mealType: string | null | undefined): MealKind => {
+  const text = String(mealType ?? '').toLowerCase();
+  if (/breakfast|brunch/.test(text)) return 'breakfast';
+  if (/lunch/.test(text)) return 'lunch';
+  if (/dinner|supper/.test(text)) return 'dinner';
+  if (/workout|training/.test(text)) return 'workout';
+  return 'snack';
+};
+
+/**
+ * The usual share of a day's calories for each kind of meal, in percent, for a day of breakfast,
+ * lunch, dinner and one small meal (owner decision, Nov 2026). A day can add up while its dinner
+ * is half of it, so the day total alone isn't enough.
+ */
+export const MEAL_SHARES: Record<MealKind, [low: number, high: number]> = {
+  breakfast: [20, 30],
+  lunch: [25, 35],
+  dinner: [25, 35],
+  snack: [5, 15],
+  workout: [5, 15],
+};
+
+/** How far past its range a meal may be before the model hears about it (grams are rounded). */
+const SHARE_TOLERANCE = 1;
+
+/**
+ * Each meal's share range for one day's meal types. The base ranges only fit a four-meal day, so
+ * they are stretched or shrunk by one factor until their middles add up to 100%: three meals get
+ * bigger ranges (breakfast about 24-35%), six meals smaller ones (a snack about 4-13%).
+ */
+export const mealShareBounds = (mealTypes: string[]): { kind: MealKind; low: number; high: number }[] => {
+  const kinds = mealTypes.map(mealKind);
+  const middles = kinds.reduce((sum, kind) => sum + (MEAL_SHARES[kind][0] + MEAL_SHARES[kind][1]) / 2, 0);
+  const factor = middles > 0 ? 100 / middles : 1;
+  return kinds.map((kind) => ({ kind, low: Math.min(100, MEAL_SHARES[kind][0] * factor), high: Math.min(100, MEAL_SHARES[kind][1] * factor) }));
+};
+
+/** The shares to move a day's meals to: each movable one inside its range, adding up to 100. */
+const sharesWithinBounds = (shares: number[], bounds: { low: number; high: number }[], movable: boolean[]) => {
+  // Aim a little inside each range, so rounded grams don't push a meal back out.
+  const inner = bounds.map((b) => {
+    const margin = Math.min(1, (b.high - b.low) / 4);
+    return { low: b.low + margin, high: b.high - margin };
+  });
+  const desired = shares.map((share, i) => (movable[i] ? Math.min(inner[i].high, Math.max(inner[i].low, share)) : share));
+  for (let round = 0; round < 12; round++) {
+    const diff = 100 - desired.reduce((sum, share) => sum + share, 0);
+    if (Math.abs(diff) < 0.01) break;
+    const room = desired.map((share, i) => (!movable[i] ? 0 : Math.max(0, diff > 0 ? inner[i].high - share : share - inner[i].low)));
+    const totalRoom = room.reduce((sum, r) => sum + r, 0);
+    if (totalRoom < 0.01) break;
+    // Each meal takes a part of what is left in proportion to its room, never past its range.
+    const step = Math.min(Math.abs(diff), totalRoom);
+    desired.forEach((share, i) => {
+      if (room[i] > 0) desired[i] = share + (Math.sign(diff) * step * room[i]) / totalRoom;
+    });
+  }
+  return desired;
+};
+
+/** Each meal's share of its day's calories, in percent; empty for a day without calories. */
+export const mealShares = (meals: { kcal: number }[]) => {
+  const total = meals.reduce((sum, meal) => sum + meal.kcal, 0);
+  return total > 0 ? meals.map((meal) => (meal.kcal * 100) / total) : [];
+};
+
+type ShareablePlan = { days: { dayNumber: number; meals: { mealType: string; ingredients: { name: string; grams: number }[] }[] }[] };
+
+/** How much one meal's portions may grow or shrink to fit its share. */
+const MEAL_MIN_FACTOR = 0.5;
+const MEAL_MAX_FACTOR = 2;
+
+/**
+ * Moves calories between a day's meals so each is a normal size for its kind (breakfast 20-30%,
+ * lunch and dinner 25-35%, snacks 5-15%, normalised for the day's meals), keeping the day total.
+ * All of a meal's ingredients are scaled together, so the dish stays the same; no ingredient
+ * grows past its one-meal limit or changes by more than 2x. What this can't reach goes back to
+ * the model as an error from checkDietPlan.
+ */
+export const balanceMealShares = <T extends ShareablePlan>(plan: T, foodOf: (name: string) => Per100g | null) => {
+  const adjusted: number[] = [];
+  const roundGrams = (grams: number) => (grams < 20 ? Math.max(1, Math.round(grams)) : Math.round(grams / 5) * 5);
+  const days = plan.days.map((day) => {
+    if (day.meals.length < 2) return day;
+    const bounds = mealShareBounds(day.meals.map((meal) => meal.mealType));
+    const items = day.meals.map((meal) =>
+      meal.ingredients.map((ingredient) => ({ food: foodOf(ingredient.name), from: ingredient.grams, max: Math.max(ingredient.grams, maxPortionGrams(ingredient.name)) })),
+    );
+    const grams = day.meals.map((meal) => meal.ingredients.map((ingredient) => ingredient.grams));
+    const kcalOf = (m: number) => items[m].reduce((sum, item, i) => sum + (item.food ? (item.food.kcal * grams[m][i]) / 100 : 0), 0);
+    const outside = (shares: number[]) => shares.some((share, m) => share < bounds[m].low || share > bounds[m].high);
+    // A meal held back by a limit leaves its share to the others on the next pass.
+    for (let pass = 0; pass < 4; pass++) {
+      const kcal = day.meals.map((_, m) => kcalOf(m));
+      const total = kcal.reduce((sum, k) => sum + k, 0);
+      const shares = mealShares(kcal.map((k) => ({ kcal: k })));
+      if (!total || !outside(shares)) break;
+      const desired = sharesWithinBounds(shares, bounds, kcal.map((k) => k > 0));
+      day.meals.forEach((_, m) => {
+        if (!kcal[m]) return;
+        const factor = (desired[m] * total) / 100 / kcal[m];
+        items[m].forEach((item, i) => {
+          if (!item.food) return;
+          const low = Math.min(item.from * MEAL_MIN_FACTOR, item.max);
+          grams[m][i] = Math.min(item.from * MEAL_MAX_FACTOR, item.max, Math.max(low, grams[m][i] * factor));
+        });
+      });
+    }
+    const meals = day.meals.map((meal, m) => ({
+      ...meal,
+      ingredients: meal.ingredients.map((ingredient, i) => ({ ...ingredient, grams: items[m][i].food && grams[m][i] !== ingredient.grams ? roundGrams(grams[m][i]) : ingredient.grams })),
+    }));
+    if (!meals.some((meal, m) => meal.ingredients.some((ingredient, i) => ingredient.grams !== day.meals[m].ingredients[i].grams))) return day;
+    adjusted.push(day.dayNumber);
+    return { ...day, meals };
+  });
+  return { plan: { ...plan, days } as T, adjusted };
+};
+
+/** Goals whose breakfast, lunch and dinner must each carry protein, so a plan scaled down still does. */
+export const PROTEIN_GOALS = ['weight_loss', 'build_muscle'];
+/** Grams of protein per 100 kcal each main meal needs (6 g is 24% of its calories). */
+export const MIN_MEAL_PROTEIN_PER_100_KCAL = 6;
+
+/** Grams of protein per 100 kcal of a meal, or null for a meal without calories. */
+export const proteinPer100Kcal = (meal: { kcal: number; protein: number }) => (meal.kcal > 0 ? (meal.protein * 100) / meal.kcal : null);
+
+/** "26-37%" */
+const percentRange = (low: number, high: number) => `${Math.round(low)}-${Math.round(high)}%`;
+
+/** The meal-size and protein rules as the model reads them. */
+export const mealSizeText = (goal: string) =>
+  `Meal sizes: breakfast about ${percentRange(...MEAL_SHARES.breakfast)} of the day's calories, lunch and dinner ${percentRange(...MEAL_SHARES.lunch)} each, snacks and pre/post-workout meals ${percentRange(...MEAL_SHARES.snack)} (a bit more with 3 meals, a bit less with 6). Our code moves portions between meals toward these on every save.` +
+  (PROTEIN_GOALS.includes(goal)
+    ? ` Every breakfast, lunch and dinner needs at least ${MIN_MEAL_PROTEIN_PER_100_KCAL} g protein per 100 kcal (a 500 kcal lunch: 30 g), so each has a protein food; our code can't add one.`
+    : '');
+
 const MEAT = ['chicken', 'beef', 'pork', 'lamb', 'mutton', 'turkey', 'bacon', 'ham', 'sausage', 'veal', 'duck', 'goat'];
 const FISH = ['fish', 'salmon', 'tuna', 'cod', 'shrimp', 'prawn', 'sardine', 'mackerel', 'tilapia', 'crab', 'anchovy', 'trout', 'seafood'];
 const ANIMAL = ['egg', 'milk', 'cheese', 'yogurt', 'yoghurt', 'butter', 'cream', 'honey', 'whey', 'ghee', 'paneer'];
@@ -440,6 +583,37 @@ export const checkDietPlan = (spec: DietSpec, days: DietDayComputed[], mealTypes
       protein += meal.protein;
       carbs += meal.carbs;
       fat += meal.fat;
+    }
+
+    // Each main meal carries protein: our code can resize what is there, not add a protein food.
+    const proteinDishes = macroHints(type).protein.low.match(/\(([^)]*)\)/)?.[1] ?? 'eggs, dal, chicken or dahi';
+    for (const meal of day.meals) {
+      const kind = mealKind(meal.mealType);
+      const perHundred = proteinPer100Kcal(meal);
+      if (perHundred == null || !['breakfast', 'lunch', 'dinner'].includes(kind)) continue;
+      if (Math.round(perHundred * 10) / 10 >= MIN_MEAL_PROTEIN_PER_100_KCAL) continue;
+      if (PROTEIN_GOALS.includes(spec.goal)) {
+        errors.push(
+          `${label} ${kind} "${meal.name}" has ${perHundred.toFixed(1)} g protein per 100 kcal; every breakfast, lunch and dinner of this plan needs at least ${MIN_MEAL_PROTEIN_PER_100_KCAL} g. Our code can't add protein, so add a protein food to this meal or swap it for a protein dish (${proteinDishes}).`,
+        );
+      } else {
+        warnings.push(`${label} ${kind} "${meal.name}" is low in protein (${perHundred.toFixed(1)} g per 100 kcal; ${MIN_MEAL_PROTEIN_PER_100_KCAL} g or more is better).`);
+      }
+    }
+
+    // Each meal is a normal size for its kind; our code already moved portions between the meals.
+    const shares = mealShares(day.meals);
+    if (day.meals.length >= 2 && shares.length) {
+      const bounds = mealShareBounds(day.meals.map((meal) => meal.mealType));
+      day.meals.forEach((meal, m) => {
+        const { low, high, kind } = bounds[m];
+        const share = shares[m];
+        if (share >= low - SHARE_TOLERANCE && share <= high + SHARE_TOLERANCE) return;
+        const name = kind === 'workout' ? 'workout meal' : kind;
+        errors.push(
+          `${label} ${name} "${meal.name}" is ${Math.round(share)}% of the day's calories; a ${name} should be about ${percentRange(low, high)}. Our code already moved portions between the meals as far as it may, so ${share > high ? 'make this dish lighter or the other meals more filling' : 'make this dish more filling (add a side) or the other meals lighter'}.`,
+        );
+      });
     }
 
     if (day.meals.length) {

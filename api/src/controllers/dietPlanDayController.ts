@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/database.js';
 import { inMealTimeOrder, withMealsInTimeOrder } from '../utils/mealOrder.js';
-import { portionFactor, scaleMeal, userCalorieTarget, viewerUserId } from '../utils/portionScale.js';
+import { userCalorieTarget, viewerUserId } from '../utils/portionScale.js';
+import { fitDayMeals } from '../utils/dayFit.js';
 import { userExcludedFoods, withExcludedNote } from '../services/planAllergens.js';
 
 // Get all days for a diet plan
@@ -21,16 +22,14 @@ export const getDietPlanDays = async (req: Request, res: Response): Promise<void
       orderBy: { dayNumber: 'asc' }
     });
 
-    // Portions fitted to the signed-in user's daily calories, and a note on each meal that holds
-    // a food they exclude.
+    // Portions fitted to the signed-in user's daily calories, each day on its own so every day
+    // adds up to their target, and a note on each meal that holds a food they exclude.
     const viewer = await viewerUserId(req);
     const target = viewer ? await userCalorieTarget(viewer) : null;
     const excluded = await userExcludedFoods(viewer);
-    const plan = target ? await prisma.dietPlan.findUnique({ where: { id: dietId }, select: { calories: true } }) : null;
-    const factor = portionFactor(target, plan?.calories);
-    const scaled = factor === 1 && !excluded.length
+    const scaled = !target && !excluded.length
       ? days
-      : days.map((day) => ({ ...day, dietPlanMeals: day.dietPlanMeals.map((meal) => withExcludedNote(scaleMeal(meal, factor), excluded)) }));
+      : days.map((day) => ({ ...day, dietPlanMeals: fitDayMeals(day.dietPlanMeals, target).map((meal) => withExcludedNote(meal, excluded)) }));
 
     res.status(200).json({
       success: true,
@@ -72,9 +71,12 @@ export const getDietPlanDayById = async (req: Request, res: Response): Promise<v
       return;
     }
 
+    // Fitted to the signed-in user's daily calories, like the days list.
+    const viewer = await viewerUserId(req);
+    const target = viewer ? await userCalorieTarget(viewer) : null;
     res.status(200).json({
       success: true,
-      data: { ...day, dietPlanMeals: inMealTimeOrder(day.dietPlanMeals) },
+      data: { ...day, dietPlanMeals: inMealTimeOrder(fitDayMeals(day.dietPlanMeals, target)) },
       message: 'Diet plan day retrieved successfully'
     });
   } catch (error) {

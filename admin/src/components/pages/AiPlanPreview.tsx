@@ -3,6 +3,7 @@ import { ImageIcon, Loader2, Maximize2, RefreshCw, Upload, Video, X } from 'luci
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { handleApiError, uploadFile } from '@/services/crudService';
 import { aiGeneratorService, type DietPreview, type ExercisePreview, type PlanPreview } from '@/services/aiGeneratorService';
+import { suitsCaloriesText } from '@/lib/planCoverage';
 
 type MediaTarget = 'plan' | 'meal' | 'exercise';
 
@@ -356,6 +357,11 @@ const AiPlanPreview: React.FC<{ batchId: string; planId: string; canEditMedia: b
                             <PictureSlot value={plan.image} size="lg" editable={canEditMedia} onSave={(url) => save('plan', plan.id, url)} />
                             <div className="text-sm text-gray-700 space-y-2">
                                 <p>{plan.description}</p>
+                                {plan.kind === 'diet' && suitsCaloriesText(plan.calories) && (
+                                    <p className="text-xs font-medium text-cyan-800">
+                                        {suitsCaloriesText(plan.calories)}. App users see the portions fitted to their own calories.
+                                    </p>
+                                )}
                                 {canEditMedia && <p className="text-xs text-gray-500">Click a picture to see it full size; hover it to replace or remove it. A meal&apos;s picture is used for every day that has the same meal.</p>}
                             </div>
                         </div>

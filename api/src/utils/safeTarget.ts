@@ -13,10 +13,12 @@ export type BodyAnswers = {
   weightUnit?: string | null;
   goalWeight?: number | null;
   typicalDayType?: string | null;
+  /** Calories added to (or taken from) the target after the weight trend was checked. */
+  calorieAdjustment?: number | null;
 };
 
 export type TargetMode = 'loss' | 'gain' | 'muscle' | 'maintain';
-export type TargetNote = { code: 'underweight' | 'goal_reached' | 'goal_direction' | 'lowest_safe'; text: string };
+export type TargetNote = { code: 'underweight' | 'goal_reached' | 'goal_direction' | 'lowest_safe' | 'adjusted'; text: string };
 export type SafeTarget = {
   /** Calories to eat a day. */
   calories: number;
@@ -32,6 +34,11 @@ export type SafeTarget = {
   proteinGrams: number;
   /** The target is the lowest safe amount, not the full deficit. */
   floorApplied: boolean;
+  /**
+   * How far the weight-trend adjustment actually moved the target (after the safe limits), in
+   * kcal: negative when lowered, 0 when there is none.
+   */
+  adjustmentKcal: number;
   /** Why the target is what it is, in words for the user. */
   notes: TargetNote[];
 };
@@ -46,6 +53,10 @@ const MAX_DEFICIT_SHARE = 0.25;
 const GAIN_KCAL = 275;
 const MUSCLE_KCAL = 250;
 const MAX_CALORIES = 4500;
+/** A surplus (gaining or building muscle) never goes beyond this over the steady amount. */
+const MAX_SURPLUS = 500;
+/** Keeping the weight steady may move this far from the worked-out steady amount. */
+const MAINTAIN_BAND = 150;
 const HEALTHY_BMI = 18.5;
 const TOP_HEALTHY_BMI = 25;
 const ADULT = 18;
@@ -68,11 +79,31 @@ const ageOn = (born: Date, now: Date): number => {
   return now.getTime() < birthday ? age - 1 : age;
 };
 
-const NOTES: Record<TargetNote['code'], (kcal: number) => string> = {
+type FixedNote = Exclude<TargetNote['code'], 'adjusted'>;
+const NOTES: Record<FixedNote, (kcal: number) => string> = {
   underweight: () => 'Your weight is below the healthy range for your height, so this target keeps your weight steady instead of lowering it.',
   goal_reached: () => 'You are at your goal weight, so this target keeps your weight steady.',
   goal_direction: () => "Your goal weight doesn't match your goal, so this target keeps your weight steady. Update your goal weight to get a pace.",
   lowest_safe: (kcal) => `${kcal} kcal is the lowest amount that is safe to eat a day, so your weight will change more slowly.`,
+};
+
+/** Why the target was moved after a look at the weight trend. */
+const adjustedText = (mode: TargetMode, kcal: number): string => {
+  const lowered = kcal < 0;
+  const moved = `We ${lowered ? 'lowered' : 'raised'} your target by ${Math.abs(kcal)} kcal`;
+  if (mode === 'loss') {
+    return lowered
+      ? `${moved} because your weight hasn't moved as expected over the last few weeks.`
+      : `${moved} because you're losing weight faster than is safe.`;
+  }
+  if (mode === 'gain' || mode === 'muscle') {
+    return lowered
+      ? `${moved} because you're gaining weight faster than planned.`
+      : `${moved} because your weight hasn't gone up as expected over the last few weeks.`;
+  }
+  return lowered
+    ? `${moved} because your weight has been creeping up over the last few weeks.`
+    : `${moved} because your weight has been going down over the last few weeks.`;
 };
 
 /**
@@ -84,8 +115,18 @@ const NOTES: Record<TargetNote['code'], (kcal: number) => string> = {
  * amount), never under the usual safe minimum (women 1200, men 1500). Gaining adds about a
  * quarter of a kilo a week. There is no deficit for anyone underweight or under 18, and none once
  * the goal weight is reached or when it points the other way.
+ *
+ * `adjustmentKcal` (the body's `calorieAdjustment` when not given) moves the target after the
+ * real weight trend was checked, within the same safe limits: losing stays between the larger of
+ * the safe minimum and a quarter off, and the steady amount; gaining stays between the steady
+ * amount and 500 over it; keeping steady stays within 150 of it (never under it for anyone who
+ * must not lose).
  */
-export const safeTarget = (body: BodyAnswers | null | undefined, now = new Date()): SafeTarget | null => {
+export const safeTarget = (
+  body: BodyAnswers | null | undefined,
+  now = new Date(),
+  adjustmentKcal?: number | null,
+): SafeTarget | null => {
   if (!body?.dateOfBirth) return null;
   const kg = toKg(body.weight, body.weightUnit);
   const meters = toMeters(body.height, body.heightUnit);
@@ -101,7 +142,7 @@ export const safeTarget = (body: BodyAnswers | null | undefined, now = new Date(
   // The goal weight is stored like the weight (kg, whatever unit the user sees).
   const goalKg = toKg(body.goalWeight, body.weightUnit);
   const goal = userGoalKey(body.goal);
-  const notes: TargetNote['code'][] = [];
+  const notes: FixedNote[] = [];
 
   let mode: TargetMode = goal === 'weight_loss' ? 'loss' : goal === 'weight_gain' ? 'gain' : goal === 'build_muscle' ? 'muscle' : 'maintain';
   if (mode === 'loss') {
@@ -132,9 +173,31 @@ export const safeTarget = (body: BodyAnswers | null | undefined, now = new Date(
   } else if (mode === 'gain') change = GAIN_KCAL;
   else if (mode === 'muscle') change = MUSCLE_KCAL;
 
-  const wanted = steady + change;
-  const calories = Math.round(Math.min(MAX_CALORIES, Math.max(minimum, wanted)) / 10) * 10;
-  const floorApplied = mode === 'loss' && wanted < minimum;
+  // The safe band for this mode; the weight-trend adjustment never moves the target outside it.
+  const noDeficit = age < ADULT || bmi < HEALTHY_BMI;
+  let lower: number;
+  let upper: number;
+  if (mode === 'loss') {
+    lower = Math.max(minimum, steady * (1 - MAX_DEFICIT_SHARE));
+    upper = Math.max(lower, steady);
+  } else if (mode === 'gain' || mode === 'muscle') {
+    lower = steady;
+    upper = steady + MAX_SURPLUS;
+  } else {
+    lower = noDeficit ? steady : steady - MAINTAIN_BAND;
+    upper = steady + MAINTAIN_BAND;
+  }
+  const fit = (kcal: number) =>
+    Math.round(Math.min(MAX_CALORIES, Math.max(minimum, Math.min(upper, Math.max(lower, kcal)))) / 10) * 10;
+
+  const requested = adjustmentKcal ?? body.calorieAdjustment ?? 0;
+  const adjustment = Number.isFinite(requested) ? Math.round(requested) : 0;
+  const wanted = steady + change + adjustment;
+  const calories = fit(wanted);
+  // What the adjustment really changed once the limits are applied.
+  const adjustedBy = adjustment ? calories - fit(steady + change) : 0;
+  // Half a kcal of slack: without an adjustment the deficit can sit exactly on the quarter line.
+  const floorApplied = mode === 'loss' && wanted < lower - 0.5;
   if (floorApplied) notes.push('lowest_safe');
 
   // The pace the target actually gives (the safe minimum can make it slower than planned).
@@ -155,6 +218,10 @@ export const safeTarget = (body: BodyAnswers | null | undefined, now = new Date(
     goalWeightKg: goalKg ? Math.round(goalKg * 10) / 10 : null,
     proteinGrams,
     floorApplied,
-    notes: notes.map((code) => ({ code, text: NOTES[code](calories) })),
+    adjustmentKcal: adjustedBy,
+    notes: [
+      ...notes.map((code) => ({ code, text: NOTES[code](calories) })),
+      ...(adjustedBy ? [{ code: 'adjusted' as const, text: adjustedText(mode, adjustedBy) }] : []),
+    ],
   };
 };

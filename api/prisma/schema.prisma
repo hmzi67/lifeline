@@ -275,6 +275,11 @@ model Questionnaire {
   weight              Float?
   weightUnit          String?   @map("weight_unit") @db.VarChar(10)
   goalWeight          Float?    @map("goal_weight")
+  /// Calories added to (or taken from) the worked-out daily target after the user's real weight
+  /// trend was checked: steps of 100, within the safe limits. 0 until a trend says otherwise.
+  calorieAdjustment   Int       @default(0) @map("calorie_adjustment")
+  /// When the adjustment last changed; it is looked at again no sooner than two weeks later.
+  calorieAdjustedAt   DateTime? @map("calorie_adjusted_at")
   motivationFor       String?   @map("motivation_for") @db.Text
   user                User?     @relation(fields: [userId], references: [id])
 

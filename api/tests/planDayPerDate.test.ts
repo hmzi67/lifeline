@@ -99,20 +99,31 @@ describe('diet plan: one day per date', () => {
     expect(await log('day4')).toBe(409);
   });
 
-  it("logs a plan meal at the user's portion, whatever the app sends", async () => {
-    // A 30-year-old woman, 165 cm, 67.2 kg, office job, losing weight: 1440 kcal on an 1750 kcal plan (x0.82).
+  // A 30-year-old woman, 165 cm, 67.2 kg, office job, losing weight: 1440 kcal a day.
+  const logAtPortion = async (dayMeals: number[]) => {
     mockPrisma.questionnaire.findFirst.mockResolvedValueOnce({
       goal: 'Lose weight', gender: 'female', dateOfBirth: new Date('1996-10-30'), height: 165, heightUnit: '165cm', weight: 67.2, weightUnit: '67kg', typicalDayType: 'At Office',
     });
     mockPrisma.dietPlan.findUnique.mockResolvedValueOnce({ calories: 1750 });
     mockPrisma.userActiveDietPlan.findFirst.mockResolvedValue({ id: 'p', dietId: 'd', currentDay: 1, dayOpensOn: null });
-    mockPrisma.dietPlanMeal.findUnique.mockResolvedValue({ id: 'm', name: 'Dal', calories: 600, day: { id: 'day1', dietId: 'd' }, mealType: { name: 'Lunch' } });
+    const dietPlanMeals = dayMeals.map((calories, index) => ({ id: index ? `other${index}` : 'm', calories }));
+    mockPrisma.dietPlanMeal.findUnique.mockResolvedValue({ id: 'm', name: 'Dal', calories: 600, day: { id: 'day1', dietId: 'd', dietPlanMeals }, mealType: { name: 'Lunch' } });
     mockPrisma.dietMealLog.findFirst.mockResolvedValue(null);
     mockPrisma.dietMealLog.create.mockImplementation(async ({ data }: any) => data);
     const res = response();
     await logMeal({ user: { id: 'u' }, body: { activePlanId: 'p', mealId: 'm', date: '2026-11-30', calories: 600 } } as any, res);
     expect(res.status).toHaveBeenCalledWith(201);
-    expect(mockPrisma.dietMealLog.create.mock.calls[0][0].data.calories).toBe(492);
+    return mockPrisma.dietMealLog.create.mock.calls[0][0].data.calories;
+  };
+
+  it("logs a plan meal at the user's portion, whatever the app sends", async () => {
+    // Its day adds up to 1750 kcal: x0.82.
+    expect(await logAtPortion([600, 500, 650])).toBe(492);
+  });
+
+  it("fits the meal with its own day's factor, not the plan's", async () => {
+    // The plan says 1750, but this day adds up to 1900: x0.76, so the day still sums to 1440.
+    expect(await logAtPortion([600, 650, 650])).toBe(456);
   });
 });
 

@@ -212,6 +212,7 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
           dateOfBirth: true,
           typicalDayType: true,
           goalWeight: true,
+          calorieAdjustment: true,
           allergenFood: true,
           isDiabetic: true,
         },
@@ -279,7 +280,7 @@ export const getAllDietPlans = async (req: Request, res: Response): Promise<void
           if (target) {
             // Plans whose portions would have to change too much are left out while enough closer
             // ones remain; then each plan as this user eats it, portions fitted to their calories.
-            personalizedDietPlans = withoutFarPlans(personalizedDietPlans, target).map((plan) => scalePlan(plan, portionFactor(target, plan.calories)));
+            personalizedDietPlans = withoutFarPlans(personalizedDietPlans, target).map((plan) => scalePlan(plan, portionFactor(target, plan.calories), target));
           }
         }
       }
@@ -341,7 +342,7 @@ export const getDietPlanById = async (req: Request, res: Response): Promise<void
     const [forViewer] = forExclusions([withCategory(dietPlan)], await userExcludedFoods(viewer));
     res.status(200).json({
       success: true,
-      data: scalePlan(forViewer, portionFactor(target, dietPlan.calories)),
+      data: scalePlan(forViewer, portionFactor(target, dietPlan.calories), target),
       message: 'Diet plan retrieved successfully'
     });
   } catch (error) {

@@ -10,6 +10,8 @@ const mockPrisma: any = {
   exercisePlan: { findFirst: jest.fn(), updateMany: jest.fn() },
   dietPlanMeal: { findFirst: jest.fn(), updateMany: jest.fn() },
   exercise: { updateMany: jest.fn() },
+  role: { findFirst: jest.fn(async () => ({ id: 'admin-role' })) },
+  questionnaire: { findMany: jest.fn(async () => []) },
 };
 jest.mock('../src/config/database', () => ({ prisma: mockPrisma }));
 jest.mock('../src/middleware/authenticate', () => ({ __esModule: true, default: (_req: any, _res: any, next: any) => next() }));
@@ -50,6 +52,18 @@ describe('status', () => {
     expect(body.data.goalCalories.weight_loss).toEqual({ min: 1400, max: 2000 });
     expect(JSON.stringify(body)).not.toMatch(/sk-/);
     if (previous !== undefined) process.env.PIXABAY_API_KEY = previous;
+  });
+});
+
+describe('coverage', () => {
+  it('reports every diet goal for women and men, with nobody counted yet', async () => {
+    mockPrisma.dietPlan.findMany = jest.fn(async () => [{ goal: 'weight_loss', gender: 'all', calories: 1600, name: 'Slim' }]);
+    const body = await (await fetch(`${base}/coverage`)).json();
+    expect(body.success).toBe(true);
+    expect(body.data.usersCounted).toBe(0);
+    expect(body.data.publishedPlans).toBe(1);
+    expect(body.data.rows).toHaveLength(12);
+    expect(body.data.rows[0]).toMatchObject({ goal: 'weight_loss', gender: 'female', users: 0, levels: [] });
   });
 });
 
