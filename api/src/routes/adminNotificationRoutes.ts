@@ -12,18 +12,23 @@ router.use(authenticate, authorize(['admin']));
 export const ANNOUNCEMENT_TYPE = 'announcement';
 
 /**
- * Screens an announcement may open when tapped. Each must be allowed in the app both for push
- * taps (VALID_NOTIFICATION_ROUTES in app/_layout.tsx) and in the inbox drawer
- * (KNOWN_ROUTES in components/NotificationDrawer.tsx), or the tap just opens the app.
+ * Screens an announcement may open when tapped. Each must be in the app's
+ * VALID_NOTIFICATION_ROUTES (utils/notificationRoutes.ts), or the tap just opens the app.
+ * Exercise, Challenges, Sleep sounds & stories and VIP plans were added 2026-12-02: app builds
+ * from before then just open the app for them.
  */
 export const ANNOUNCEMENT_SCREENS: Record<string, string> = {
   '/(tabs)/diet': 'Diet',
+  '/(tabs)/exercise': 'Exercise',
+  '/(tabs)/challenges': 'Challenges',
   '/(main)/meditation': 'Meditation',
-  '/(main)/Analysis': 'Sleep',
+  '/(main)/sleep': 'Sleep sounds & stories',
+  '/(main)/Analysis': 'Sleep log',
   '/(tabs)/Progress': 'Progress',
   '/waterIntake': 'Water intake',
   '/(main)/Medication': 'Medication',
   '/(main)/Fasting': 'Fasting',
+  '/(main)/subscriptionPlans': 'VIP plans',
 };
 
 const broadcastSchema = z.object({

@@ -28,6 +28,7 @@ interface ExerciseDetailData {
     reps: string | null;
     calories: number | null;
     timeRequired: string | null;
+    restSeconds?: number | null;
     mediaUrl: string | null;
     instructions: string | null;
 }
@@ -335,7 +336,7 @@ const ExerciseComponent: React.FC = () => {
             met: exercise.met != null ? String(Number(exercise.met)) : '',
             sets: detail?.sets?.toString() ?? '',
             reps: detail?.reps ?? '',
-            rest: detail?.timeRequired ?? '',
+            rest: detail?.restSeconds != null ? String(detail.restSeconds) : '',
             instructions,
             safetyTips,
             exerciseType: 'Strength Training',
@@ -397,7 +398,8 @@ const ExerciseComponent: React.FC = () => {
                     exerciseId,
                     sets: formData.sets ? parseInt(formData.sets) : undefined,
                     reps: formData.reps || undefined,
-                    timeRequired: formData.rest || undefined,
+                    // Rest has its own field: timeRequired is the exercise's time, which the app reads.
+                    restSeconds: formData.rest ? parseInt(formData.rest, 10) : null,
                     instructions: combinedInstructions || undefined,
                 };
                 if (editingDetail) {

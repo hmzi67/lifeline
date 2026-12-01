@@ -7,6 +7,7 @@ import {
   deleteReferralCode,
   validateReferralCode,
   getReferralCodeStats,
+  getMyReferralDiscount,
 } from '../controllers/referralController.js';
 import authenticate from '../middleware/authenticate.js';
 import authorize from '../middleware/authorize.js';
@@ -17,6 +18,10 @@ const router = Router();
 
 // POST /api/referral-codes/validate  - validate a referral code before payment
 router.post('/validate', authenticate, validateReferralCode);
+
+// GET  /api/referral-codes/mine      - the referral discount the user's first card payment gets
+// (declared before /:id, which is admin only)
+router.get('/mine', authenticate, getMyReferralDiscount);
 
 // ─── Admin Routes (admin only) ────────────────────────────────────────────────
 

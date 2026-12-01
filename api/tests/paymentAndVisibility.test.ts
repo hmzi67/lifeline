@@ -14,7 +14,7 @@ jest.mock('@prisma/client', () => ({
 const mockAuthenticate = jest.fn((_req, _res, next) => next());
 jest.mock('../src/middleware/authenticate', () => ({ __esModule: true, default: mockAuthenticate }));
 
-const { isChallengeVisible, visibleChallengeWhere } =
+const { isChallengeVisible, openOrJoinedChallengeWhere, visibleChallengeWhere } =
   require('../src/services/challengeTimeline') as typeof import('../src/services/challengeTimeline');
 const { getAllChallenges } =
   require('../src/controllers/challengeController') as typeof import('../src/controllers/challengeController');
@@ -45,7 +45,7 @@ describe('challenge visibility', () => {
     await getAllChallenges({ query: { search: 'run' }, headers: {} } as any, createResponse());
 
     const { where } = mockPrisma.challenge.findMany.mock.calls[0][0];
-    expect(where.AND).toEqual([visibleChallengeWhere]);
+    expect(where.AND).toEqual([visibleChallengeWhere, openOrJoinedChallengeWhere(null)]);
     expect(where.OR).toHaveLength(2); // name/description search
   });
 });

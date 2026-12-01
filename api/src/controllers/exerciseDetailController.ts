@@ -63,10 +63,28 @@ export const getExerciseDetailById = async (req: Request, res: Response): Promis
   }
 };
 
+/** Rest between sets, in whole seconds: undefined when not sent, null to clear it. */
+export const parseRestSeconds = (value: unknown): number | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const seconds = Number(value);
+  if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) {
+    throw new Error('Rest between sets must be a whole number of seconds from 0 to 600');
+  }
+  return seconds;
+};
+
 // Create exercise detail
 export const createExerciseDetail = async (req: Request, res: Response): Promise<void> => {
   try {
     const { exerciseId, sets, reps, calories, timeRequired, mediaUrl, instructions } = req.body;
+    let restSeconds: number | null | undefined;
+    try {
+      restSeconds = parseRestSeconds(req.body.restSeconds);
+    } catch (e) {
+      res.status(400).json({ success: false, message: (e as Error).message });
+      return;
+    }
 
     if (!exerciseId) {
       res.status(400).json({
@@ -96,6 +114,7 @@ export const createExerciseDetail = async (req: Request, res: Response): Promise
         reps: reps || null,
         calories: calories || null,
         timeRequired: timeRequired || null,
+        restSeconds: restSeconds ?? null,
         mediaUrl: mediaUrl || null,
         instructions: instructions || null
       },
@@ -124,6 +143,13 @@ export const updateExerciseDetail = async (req: Request, res: Response): Promise
   try {
     const { id } = req.params;
     const { sets, reps, calories, timeRequired, mediaUrl, instructions } = req.body;
+    let restSeconds: number | null | undefined;
+    try {
+      restSeconds = parseRestSeconds(req.body.restSeconds);
+    } catch (e) {
+      res.status(400).json({ success: false, message: (e as Error).message });
+      return;
+    }
 
     const existingDetail = await prisma.exerciseDetail.findUnique({
       where: { id }
@@ -142,6 +168,7 @@ export const updateExerciseDetail = async (req: Request, res: Response): Promise
     if (reps !== undefined) updateData.reps = reps;
     if (calories !== undefined) updateData.calories = calories;
     if (timeRequired !== undefined) updateData.timeRequired = timeRequired;
+    if (restSeconds !== undefined) updateData.restSeconds = restSeconds;
     if (mediaUrl !== undefined) updateData.mediaUrl = mediaUrl;
     if (instructions !== undefined) updateData.instructions = instructions;
 

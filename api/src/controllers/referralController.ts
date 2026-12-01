@@ -3,6 +3,7 @@ import { prisma } from '../config/database.js';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { partialWithoutDefaults } from '../utils/partialWithoutDefaults.js';
+import { findPendingReferral } from '../services/referralService.js';
 
 // ─── Validation Schemas ────────────────────────────────────────────────────────
 
@@ -268,6 +269,28 @@ export const validateReferralCode = async (req: Request, res: Response) => {
     }
     console.error('validateReferralCode error:', error);
     return res.status(500).json({ success: false, message: 'Failed to validate referral code', error: error.message });
+  }
+};
+
+// ─── User: My Referral Discount (shown on card checkout) ──────────────────────
+
+/** The referral discount the signed-in user's next card payment gets, or null. */
+export const getMyReferralDiscount = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as AuthenticatedRequest).user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
+
+    const pending = await findPendingReferral(prisma, userId);
+    return res.status(200).json({
+      success: true,
+      data: pending ? { discountPercent: pending.discountPercent } : null,
+      message: pending ? 'Referral discount available' : 'No referral discount',
+    });
+  } catch (error: any) {
+    console.error('getMyReferralDiscount error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to load referral discount' });
   }
 };
 

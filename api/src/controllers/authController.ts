@@ -20,6 +20,7 @@ import {
 import { encryptAppleToken, exchangeAppleAuthorizationCode } from '../services/appleTokenService.js';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_TOO_LONG, PASSWORD_TOO_SHORT, passwordLengthProblem } from '../utils/passwordPolicy.js';
 import { isAdminOnMobile, MOBILE_ADMIN_DENIAL } from '../utils/adminRole.js';
+import { findSignupReferral, normalizeReferralCode, recordSignupReferral, ReferralError } from '../services/referralService.js';
 
 
 // JWT Payload interfaces
@@ -41,6 +42,8 @@ const signupSchema = z.object({
   username: z.string().min(1, 'Username is required').optional(),
   name: z.string().min(1, 'Name is required').optional(),
   password: z.string().min(PASSWORD_MIN_LENGTH, PASSWORD_TOO_SHORT).max(PASSWORD_MAX_LENGTH, PASSWORD_TOO_LONG),
+  // Optional; an empty field means none. Checked against the admin's referral codes below.
+  referralCode: z.string().max(100).nullish(),
 });
 
 const loginSchema = z.object({
@@ -87,6 +90,7 @@ export const signup = async (req: Request, res: Response) => {
     // Validate request body
     const validatedData = signupSchema.parse(req.body);
     const { email, username, name, password } = validatedData;
+    const referralCode = normalizeReferralCode(validatedData.referralCode);
 
     const orConditions: any[] = [{ email }];
     if (username) {
@@ -126,6 +130,9 @@ export const signup = async (req: Request, res: Response) => {
         message: `User with this ${field} already exists`,
       });
     }
+
+    // An unknown or used-up referral code is refused before anything is saved.
+    const referral = referralCode ? await findSignupReferral(prisma, referralCode) : null;
 
     // Hash password
     const saltRounds = 12;
@@ -180,6 +187,15 @@ export const signup = async (req: Request, res: Response) => {
         },
         select: signupSelect,
       });
+
+    if (referral) {
+      // The account exists either way; a code that filled up a moment ago is just not recorded.
+      try {
+        await recordSignupReferral(prisma, user.id, referral.id);
+      } catch (referralError) {
+        console.error('Failed to record signup referral:', referralError);
+      }
+    }
 
     // Generate tokens - user.id is already a string (CUID)
     const { accessToken, refreshToken } = generateTokens(
@@ -236,6 +252,10 @@ export const signup = async (req: Request, res: Response) => {
       },
     });
   } catch (error) {
+    if (error instanceof ReferralError) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+
     if (error instanceof z.ZodError) {
       return res.status(400).json({
         success: false,

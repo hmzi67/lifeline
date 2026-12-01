@@ -5,6 +5,7 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { accountAccessDenial } from '../utils/accountAccess.js';
 import { isMobileAppRequest, MOBILE_ADMIN_DENIAL } from '../utils/adminRole.js';
+import { markActive } from '../utils/lastActive.js';
 
 interface JWTPayload {
   userId: string;
@@ -77,6 +78,7 @@ const authenticate = async (req: Request, res: Response, next: NextFunction) => 
       isEmailVerified: user.isEmailVerified,
     };
 
+    markActive(user.id);
     next();
   } catch (error) {
     // TokenExpiredError extends JsonWebTokenError, so it must be checked first.

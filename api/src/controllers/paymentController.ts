@@ -6,6 +6,7 @@ import { handleChallengeChargeRefunded, handleChallengePaymentIntent } from '../
 import { handlePlanChargeRefunded } from '../services/planRefundService.js';
 import { applyDiscount, CouponError, findUsableCoupon, recordCouponUsage } from '../services/couponService.js';
 import { findActiveAppStoreLicense } from '../services/subscriptionAccessService.js';
+import { chooseDiscount, findPendingReferral, recordReferralDiscount } from '../services/referralService.js';
 
 let stripeClient: Stripe | null = null;
 
@@ -182,6 +183,9 @@ const finalizePaidAccess = async (
     if (paymentIntent.metadata?.couponCode) {
       await recordCouponUsage(tx, paymentIntent.metadata.couponCode, payment.userId, payment.id);
     }
+    if (paymentIntent.metadata?.referralCode) {
+      await recordReferralDiscount(tx, paymentIntent.metadata.referralCode, payment.userId, payment.id);
+    }
   });
 };
 
@@ -242,6 +246,9 @@ const finalizeTrialAccess = async (
     if (setupIntent.metadata?.couponCode) {
       await recordCouponUsage(tx, setupIntent.metadata.couponCode, payment.userId, payment.id);
     }
+    if (setupIntent.metadata?.referralCode) {
+      await recordReferralDiscount(tx, setupIntent.metadata.referralCode, payment.userId, payment.id);
+    }
   });
 };
 
@@ -263,6 +270,7 @@ const settleEarlierCheckouts = async (
   pricingPlanId: string,
   amountCents: number,
   couponCode: string | undefined,
+  referralCode?: string,
 ): Promise<EarlierCheckout> => {
   // A running card trial is charged by itself when it ends; buying now would bill twice.
   const trial = await prisma.subscriptionPayment.findFirst({
@@ -296,6 +304,7 @@ const settleEarlierCheckouts = async (
       && payment.pricingPlanId === pricingPlanId
       && intent.amount === amountCents
       && (intent.metadata?.couponCode || undefined) === couponCode
+      && (intent.metadata?.referralCode || undefined) === referralCode
       // Older intents also saved the card for later charges; those are replaced.
       && !intent.setup_future_usage
     ) {
@@ -312,7 +321,7 @@ const settleEarlierCheckouts = async (
           await stripe.paymentIntents.cancel(intent.id);
         } catch {
           // Paid or cancelled in the meantime: look again rather than risk a second charge.
-          return settleEarlierCheckouts(stripe, userId, pricingPlanId, amountCents, couponCode);
+          return settleEarlierCheckouts(stripe, userId, pricingPlanId, amountCents, couponCode, referralCode);
         }
       }
       await prisma.subscriptionPayment.updateMany({
@@ -382,13 +391,21 @@ export const createSubscription = async (req: Request, res: Response) => {
     }
 
     // The price always comes from the plan; a coupon is checked here, never trusted from the client.
-    let price = Number(plan.price);
-    let couponCode: string | undefined;
-    if (requestedCoupon) {
-      const coupon = await findUsableCoupon(prisma, requestedCoupon, userId);
-      price = applyDiscount(price, coupon.discountPercent);
-      couponCode = coupon.code;
-    }
+    // A referral discount (first payment only) and a coupon are never stacked: the bigger one is used.
+    const originalPrice = Number(plan.price);
+    const coupon = requestedCoupon ? await findUsableCoupon(prisma, requestedCoupon, userId) : null;
+    const discount = chooseDiscount(coupon, await findPendingReferral(prisma, userId));
+    const price = discount ? applyDiscount(originalPrice, discount.discountPercent) : originalPrice;
+    const couponCode = discount?.source === 'coupon' ? discount.code : undefined;
+    const referralCode = discount?.source === 'referral' ? discount.code : undefined;
+    const discountColumns = discount
+      ? {
+        originalAmount: originalPrice,
+        discountAmount: Math.round((originalPrice - price) * 100) / 100,
+        discountCode: discount.code,
+        discountType: discount.source,
+      }
+      : {};
     if (price < MIN_CARD_CHARGE) {
       return res.status(400).json({
         success: false,
@@ -397,7 +414,7 @@ export const createSubscription = async (req: Request, res: Response) => {
     }
 
     // Checked before anything is created at Stripe, so a retry never charges twice.
-    const earlier = await settleEarlierCheckouts(stripe, userId, plan.id, Math.round(price * 100), couponCode);
+    const earlier = await settleEarlierCheckouts(stripe, userId, plan.id, Math.round(price * 100), couponCode, referralCode);
     if (earlier.status === 'paid' || earlier.status === 'trialing') {
       return res.status(409).json({ success: false, code: 'ALREADY_PAID', message: 'Your earlier payment went through and your plan is active. You were not charged again.' });
     }
@@ -425,6 +442,7 @@ export const createSubscription = async (req: Request, res: Response) => {
       planName: plan.name,
       durationMonths: String(plan.durationMonths),
       ...(couponCode ? { couponCode } : {}),
+      ...(referralCode ? { referralCode } : {}),
     };
     const trialEligible = plan.trialDays > 0 && !user.trialUsedAt;
     const trialEndsAt = trialEligible
@@ -454,6 +472,7 @@ export const createSubscription = async (req: Request, res: Response) => {
           planName: plan.name,
           durationMonths: plan.durationMonths,
           amount: price,
+          ...discountColumns,
           method: 'stripe',
           status: 'SETUP_PENDING',
           createdAt: new Date(),
@@ -500,6 +519,7 @@ export const createSubscription = async (req: Request, res: Response) => {
         planName: plan.name,
         durationMonths: plan.durationMonths,
         amount: price,
+        ...discountColumns,
         method: 'stripe',
         status: 'PENDING',
         createdAt: new Date(),

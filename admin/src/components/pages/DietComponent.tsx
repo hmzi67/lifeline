@@ -76,6 +76,7 @@ interface DietPlanApi {
     description: string | null;
     image: string | null;
     cuisineName?: string | null;
+    dietType?: string | null;
     gender?: string | null;
     goal?: string | null;
     createdAt?: string;
@@ -96,20 +97,26 @@ const GOALS = [
     { value: 'intermittent_fasting', label: 'Intermittent Fasting', icon: Clock },
 ];
 
+// Values are the labels the app's questionnaire and the AI generator use, so a plan's type
+// matches the diet type a user picked.
 const DIET_TYPES = [
-    { value: 'traditional', label: 'Traditional' },
-    { value: 'keto', label: 'Keto' },
-    { value: 'vegetarian', label: 'Vegetarian' },
-    { value: 'vegan', label: 'Vegan (Plant Diet)' },
-    { value: 'pescatarian', label: 'Pescatarian' },
-    { value: 'paleo', label: 'Paleo' },
-    { value: 'mediterranean', label: 'Mediterranean' },
-    { value: 'diabetes_1', label: 'Diabetes Type 1' },
-    { value: 'diabetes_2', label: 'Diabetes Type 2' },
-    { value: 'high_protein', label: 'High-Protein' },
-    { value: 'calorie_cutting', label: 'Calorie-Cutting' },
-    { value: 'high_calories', label: 'High Calories' },
+    { value: 'Traditional', label: 'Traditional' },
+    { value: 'Keto', label: 'Keto' },
+    { value: 'Vegetarian', label: 'Vegetarian' },
+    { value: 'Vegan (Plant diet)', label: 'Vegan (Plant Diet)' },
+    { value: 'Pescatarian', label: 'Pescatarian' },
+    { value: 'Paleo', label: 'Paleo' },
+    { value: 'Mediterranean', label: 'Mediterranean' },
+    { value: 'Diabetes type 1', label: 'Diabetes Type 1' },
+    { value: 'Diabetes type 2', label: 'Diabetes Type 2' },
+    { value: 'High-Protein', label: 'High-Protein' },
+    { value: 'Calorie-Cutting', label: 'Calorie-Cutting' },
+    { value: 'High Calories', label: 'High Calories' },
 ];
+
+/** The option for a plan's saved diet type, whatever its case. */
+const dietTypeOption = (saved?: string | null): string =>
+    DIET_TYPES.find(d => d.value.toLowerCase() === (saved ?? '').trim().toLowerCase())?.value ?? '';
 
 const DURATIONS = [
     { value: '7', label: '7 Days (1 Week)' },
@@ -441,7 +448,7 @@ const DietComponent: React.FC = () => {
 
         setPlanInfo({
             goal: plan.goal || '',
-            dietType: '',
+            dietType: dietTypeOption(plan.dietType),
             name: plan.name || '',
             description: plan.description || '',
             duration: durVal,
@@ -585,6 +592,8 @@ const DietComponent: React.FC = () => {
                 description: planInfo.description || undefined,
                 image: planImage,
                 cuisineName: planInfo.cuisineName || undefined,
+                // Null clears it.
+                dietType: planInfo.dietType || null,
                 gender: planInfo.gender || undefined,
                 goal: planInfo.goal || null,
             };
@@ -697,7 +706,7 @@ const DietComponent: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                     <div className="space-y-1.5">
                         <Label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                            Diet Type <span className="text-red-500">*</span>
+                            Diet Type
                         </Label>
                         <Select value={planInfo.dietType} onValueChange={v => handlePlanInfoChange('dietType', v)}>
                             <SelectTrigger>

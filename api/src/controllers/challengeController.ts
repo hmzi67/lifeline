@@ -5,7 +5,17 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { z } from 'zod';
 import { prisma } from '../config/database.js';
 import { notifyUser } from '../services/notificationService.js';
-import { challengePhase, isChallengeVisible, visibleChallengeWhere, canCompleteChallenge, challengeLastDay } from '../services/challengeTimeline.js';
+import {
+  CHALLENGE_STATUSES,
+  challengePhase,
+  isChallengeVisible,
+  visibleChallengeWhere,
+  canCompleteChallenge,
+  challengeLastDay,
+  isChallengeCompleted,
+  openOrJoinedChallengeWhere,
+} from '../services/challengeTimeline.js';
+import { PUBLISHED_ONLY } from '../utils/contentStatus.js';
 import {
   CHALLENGE_DURATIONS,
   CHALLENGE_PRICES,
@@ -146,7 +156,11 @@ const challengeFields = z.object({
   name: z.string().trim().min(1, 'Name is required').max(100, 'Name too long'),
   purpose: optionalText,
   description: z.string().min(1, 'Description is required'),
-  status: z.enum(['ACTIVE', 'INACTIVE', 'DRAFT', 'COMPLETED']).optional().default('DRAFT'),
+  // Stored in capitals; older forms and scripts sent 'active'.
+  status: z
+    .preprocess(value => (typeof value === 'string' ? value.trim().toUpperCase() : value), z.enum(CHALLENGE_STATUSES))
+    .optional()
+    .default('DRAFT'),
   scheduledAt: z.preprocess(blankToUndefined, dateTime.optional()),
   startDate: optionalDate,
   endDate: optionalDate,
@@ -286,6 +300,7 @@ type IncludedChallenge = {
   dailyFee: Prisma.Decimal | null;
   entryFee: Prisma.Decimal | null;
   challengeFees: unknown[];
+  challengeDiets?: Array<{ diet: { status: string } | null }>;
   _count: { userChallenges: number };
   userChallenges: Array<{ user: { profileImage: string | null } | null }>;
   submittedBy: { id: string; username: string | null; displayName: string | null; email: string; profileImage: string | null } | null;
@@ -299,6 +314,10 @@ const toPublicChallenge = <T extends IncludedChallenge>(
   ...challenge,
   // Fee rows are other users' payments, and submitter emails are private; only admins need them.
   ...(viewer.isAdmin ? { challengeFees, submittedBy } : {}),
+  // The app shows the attached diet plans; drafts stay with the admins.
+  ...(viewer.isAdmin || !challenge.challengeDiets
+    ? {}
+    : { challengeDiets: challenge.challengeDiets.filter(cd => cd.diet?.status === PUBLISHED_ONLY.status) }),
   host: submittedBy
     ? { id: submittedBy.id, username: submittedBy.displayName || submittedBy.username, profileImage: submittedBy.profileImage }
     : null,
@@ -311,7 +330,7 @@ const toPublicChallenge = <T extends IncludedChallenge>(
   isJoined: joinedIds.get(challenge.id)?.status === JOIN_STATUS.JOINED,
   isCompleted: !!joinedIds.get(challenge.id)?.completedAt,
   // The first day it can be marked as completed; null when that is any day.
-  completableOn: challenge.status === 'COMPLETED' ? null : challengeLastDay(challenge),
+  completableOn: isChallengeCompleted(challenge) ? null : challengeLastDay(challenge),
   // PENDING, APPROVED (paid: may now pay), JOINED, REJECTED, or null if never asked.
   joinStatus: joinedIds.get(challenge.id)?.status ?? null,
   joinRejectionReason: joinedIds.get(challenge.id)?.rejectionReason ?? null,
@@ -348,9 +367,10 @@ export const getAllChallenges = async (
 
     const viewer = await resolveViewer(req);
     const where: any = {};
-    if (status) where.status = status
-    // Pending/rejected submissions and draft/inactive challenges stay out of the app; admins see all.
-    if (!viewer.isAdmin) where.AND = [visibleChallengeWhere];
+    if (status) where.status = { equals: status, mode: 'insensitive' };
+    // Pending/rejected submissions and draft/inactive challenges stay out of the app, and so do
+    // finished ones unless the user joined them (their history). Admins see all.
+    if (!viewer.isAdmin) where.AND = [visibleChallengeWhere, openOrJoinedChallengeWhere(viewer.userId)];
     if (search) {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },

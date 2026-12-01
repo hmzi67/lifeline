@@ -50,7 +50,9 @@ export const getFavoriteSleepItems = async (req: Request, res: Response): Promis
 
   try {
     const favorites = await prisma.userFavoriteSleepItem.findMany({
-      where: { userId },
+      // Sounds and stories the admin turned off leave Favourites too (the favourite is kept, so
+      // it comes back if they are turned on again).
+      where: { userId, OR: [{ sound: { isActive: true } }, { story: { isActive: true } }] },
       select: FAVORITE_SELECT,
       orderBy: { favoritedAt: 'desc' },
     });
@@ -79,9 +81,9 @@ export const addFavoriteSleepItem = async (req: Request, res: Response): Promise
 
   try {
     const exists = type === 'sound'
-      ? await prisma.sleepSound.findUnique({ where: { id: itemId }, select: { id: true } })
-      : await prisma.sleepStory.findUnique({ where: { id: itemId }, select: { id: true } });
-    if (!exists) {
+      ? await prisma.sleepSound.findUnique({ where: { id: itemId }, select: { id: true, isActive: true } })
+      : await prisma.sleepStory.findUnique({ where: { id: itemId }, select: { id: true, isActive: true } });
+    if (!exists || !exists.isActive) {
       res.status(404).json({ success: false, message: type === 'sound' ? 'Sleep sound not found' : 'Sleep story not found' });
       return;
     }

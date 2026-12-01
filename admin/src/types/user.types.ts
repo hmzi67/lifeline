@@ -26,6 +26,10 @@ export interface UserProfile {
   isEmailVerified?: boolean;
   profileImage?: string;
   createdAt?: string;
+  /** null or "active"; "suspended" (or the older "blocked") can't sign in or use the app. */
+  status?: string | null;
+  /** Last signed-in request from the app or site; null if not seen since this was added. */
+  lastActiveAt?: string | null;
 }
 
 export interface UserPreferences {

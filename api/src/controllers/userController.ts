@@ -47,6 +47,7 @@ const USER_PUBLIC_SELECT = {
   isEmailVerified: true,
   subject: true,
   status: true,
+  lastActiveAt: true,
   roleId: true,
   createdAt: true,
   updatedAt: true,

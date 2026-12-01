@@ -14,6 +14,7 @@ import { userExclusions } from '../utils/allergens.js';
 import { forDiabetes, forExclusions, withoutFarPlans } from '../utils/planFit.js';
 import { GOAL_NAME_WORDS, PLAN_GOALS, parsePlanGoal, userGoalKey } from '../utils/planGoals.js';
 import { parsePlanGender, planSuitsGender, userGenderKey } from '../utils/planGender.js';
+import { DIET_TYPES } from '../services/aiGenerator/constants.js';
 
 interface DietPlanQuery {
   query?: string;
@@ -31,6 +32,7 @@ interface CreateDietPlanBody {
   description?: string;
   image?: string;
   cuisineName?: string;
+  dietType?: string | null;
   gender?: string;
 }
 
@@ -44,6 +46,7 @@ interface UpdateDietPlanBody {
   description?: string;
   image?: string;
   cuisineName?: string;
+  dietType?: string | null;
   gender?: string;
 }
 
@@ -68,6 +71,19 @@ const BMI_CATEGORY_KEYWORDS: Record<string, string[]> = {
 // Sent to clients as `category`, which current app builds already search when filtering plans.
 export const DIET_PLAN_GOALS = PLAN_GOALS;
 const parseGoal = parsePlanGoal;
+
+/**
+ * A plan's diet type, saved as the label the app's questionnaire uses (as the AI generator saves
+ * it), so it can be matched to the type a user picked: undefined when not sent, null to clear it.
+ */
+export const parseDietType = (value: unknown): string | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const wanted = String(value).trim().toLowerCase();
+  const label = DIET_TYPES.find((type) => type.toLowerCase() === wanted);
+  if (!label) throw new Error(`Diet type must be one of: ${DIET_TYPES.join(', ')}`);
+  return label;
+};
 
 /** A bound of a plan's daily calorie range: undefined when not sent, null to clear it. */
 const parseCalorieBound = (value: unknown, label: string): number | null | undefined => {
@@ -119,9 +135,12 @@ const buildPlanSearchText = (plan: {
   name: string | null;
   description: string | null;
   cuisineName: string | null;
+  dietType?: string | null;
   category?: string | null;
 }): string => {
-  return normalizeText([plan.name, plan.description, plan.cuisineName, plan.category].filter(Boolean).join(' '));
+  // The diet type set on the plan counts, so a Keto plan ranks first for a Keto user even when
+  // its name doesn't say so.
+  return normalizeText([plan.name, plan.description, plan.cuisineName, plan.dietType, plan.category].filter(Boolean).join(' '));
 };
 
 const includesAnyKeyword = (text: string, keywords: string[]): boolean => {
@@ -372,12 +391,14 @@ export const createDietPlan = async (req: Request<{}, {}, CreateDietPlanBody>, r
     let goal: string | null | undefined;
     let range: ReturnType<typeof parseCalorieRange>;
     let targetGender: string | null | undefined;
+    let dietType: string | null | undefined;
     let planCalories: number | null | undefined;
     try {
       goal = parseGoal(req.body.goal);
       planCalories = parsePlanCalories(calories);
       range = parseCalorieRange(req.body, null);
       targetGender = parsePlanGender(gender);
+      dietType = parseDietType(req.body.dietType);
     } catch (e) {
       res.status(400).json({ success: false, message: (e as Error).message });
       return;
@@ -394,6 +415,7 @@ export const createDietPlan = async (req: Request<{}, {}, CreateDietPlanBody>, r
         image: image || null,
         cuisineName: cuisineName || null,
         gender: targetGender ?? null,
+        dietType: dietType ?? null,
         goal: goal ?? null,
       }
     });
@@ -435,12 +457,14 @@ export const updateDietPlan = async (req: Request<{ id: string }, {}, UpdateDiet
     let goal: string | null | undefined;
     let range: ReturnType<typeof parseCalorieRange>;
     let targetGender: string | null | undefined;
+    let dietType: string | null | undefined;
     let planCalories: number | null | undefined;
     try {
       goal = parseGoal(req.body.goal);
       planCalories = parsePlanCalories(calories);
       range = parseCalorieRange(req.body, existingDietPlan);
       targetGender = parsePlanGender(gender);
+      dietType = parseDietType(req.body.dietType);
     } catch (e) {
       res.status(400).json({ success: false, message: (e as Error).message });
       return;
@@ -463,6 +487,7 @@ export const updateDietPlan = async (req: Request<{ id: string }, {}, UpdateDiet
     if (cuisineName !== undefined) updateData.cuisineName = cuisineName;
     // Null clears it: the plan is then for everyone.
     if (targetGender !== undefined) updateData.gender = targetGender;
+    if (dietType !== undefined) updateData.dietType = dietType;
 
     const updatedDietPlan = await prisma.dietPlan.update({
       where: { id },

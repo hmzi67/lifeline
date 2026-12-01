@@ -52,12 +52,17 @@ model User {
   passwordResetLastSentAt  DateTime? @map("password_reset_last_sent_at")
   passwordResetFailedCount Int       @default(0) @map("password_reset_failed_count")
   status                   String?   @db.VarChar(20)
+  /// Last signed-in request from the app or site, saved at most every 10 minutes (utils/lastActive.ts).
+  lastActiveAt             DateTime? @map("last_active_at")
   trialUsedAt              DateTime? @map("trial_used_at")
+  /// The referral code entered at email sign-up (see services/referralService.ts).
+  referredByCodeId         String?   @map("referred_by_code_id")
   roleId                   String?   @map("role_id")
   createdAt                DateTime  @default(now()) @map("created_at")
   updatedAt                DateTime  @updatedAt @map("updated_at")
 
   role                      Role?                      @relation(fields: [roleId], references: [id])
+  referredByCode            ReferralCode?              @relation("ReferredUsers", fields: [referredByCodeId], references: [id], onDelete: SetNull)
   authTokens                AuthToken[]
   refreshTokens             RefreshToken[]
   oauthLoginCodes           OauthLoginCode[]
@@ -99,6 +104,7 @@ model User {
   meditationLogs            UserMeditationLog[]
   aiGenerationBatches       AiGenerationBatch[]
 
+  @@index([referredByCodeId])
   @@map("users")
 }
 
@@ -563,6 +569,8 @@ model ExerciseDetail {
   reps         String?  @db.VarChar(50)
   calories     Int?
   timeRequired String?  @map("time_required") @db.VarChar(50)
+  /// Rest between sets, in seconds (the admin's "Rest Between Sets"); timeRequired is the exercise's own time.
+  restSeconds  Int?     @map("rest_seconds")
   mediaUrl     String?  @map("media_url") @db.Text
   instructions String?  @db.Text
   exercise     Exercise @relation(fields: [exerciseId], references: [id])
@@ -1196,8 +1204,9 @@ model ReferralCode {
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
-  referrer User            @relation("ReferralCodeOwner", fields: [referrerId], references: [id])
-  usages   ReferralUsage[]
+  referrer      User            @relation("ReferralCodeOwner", fields: [referrerId], references: [id])
+  usages        ReferralUsage[]
+  referredUsers User[]          @relation("ReferredUsers")
 
   @@map("referral_codes")
 }

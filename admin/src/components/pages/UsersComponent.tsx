@@ -31,7 +31,9 @@ import {
     type ColumnFiltersState,
 } from '@tanstack/react-table';
 import { useUserStore } from '@/store/useUserStore';
-import type { CreateUserData } from '@/services/userService';
+import { useAuthStore } from '@/store/useAuthStore';
+import { userService, type CreateUserData } from '@/services/userService';
+import { handleApiError } from '@/services/crudService';
 import {
     Card,
     CardContent,
@@ -63,8 +65,12 @@ import { isPasswordLengthValid, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from 
 
 const columnHelper = createColumnHelper<UserProfile>();
 
+/** Suspended (or the older "blocked") accounts can't sign in or use the app. */
+const isSuspended = (user: UserProfile) => ['suspended', 'blocked'].includes((user.status ?? '').toLowerCase());
+
 const UsersComponent: React.FC = () => {
     const { users, loading, error, fetchUsers, createUser, updateUser, deleteUser } = useUserStore();
+    const currentAdminId = useAuthStore(s => s.user?.id);
     const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
@@ -198,20 +204,36 @@ const UsersComponent: React.FC = () => {
         }
     };
 
-    const getStatusBadge = (_selectedUser: UserProfile) => {
-        // Mock status - you can implement real logic based on your data
-        const isActive = Math.random() > 0.3;
-        return isActive ? (
+    const getStatusBadge = (user: UserProfile) => {
+        return !isSuspended(user) ? (
             <Badge variant="default" className="bg-green-100 text-green-800 hover:bg-green-100">
                 <UserCheck className="w-3 h-3 mr-1" />
                 Active
             </Badge>
         ) : (
-            <Badge variant="secondary" className="bg-gray-100 text-gray-600">
+            <Badge variant="secondary" className="bg-red-50 text-red-700 hover:bg-red-50">
                 <UserX className="w-3 h-3 mr-1" />
-                Inactive
+                Suspended
             </Badge>
         );
+    };
+
+    // Suspended people are signed out of the app and site and can't sign in until reactivated.
+    const handleToggleSuspended = async (user: UserProfile) => {
+        const suspend = !isSuspended(user);
+        const question = suspend
+            ? `Suspend ${user.username || user.email}? They are signed out of the app and can't sign in until you reactivate them.`
+            : `Reactivate ${user.username || user.email}? They can sign in again.`;
+        if (!user.id || !confirm(question)) return;
+        try {
+            const response = await userService.updateUser(user.id, { status: suspend ? 'suspended' : 'active' });
+            const updated = response.data.user;
+            useUserStore.setState(state => ({
+                users: state.users.map(u => (u.id === user.id ? { ...u, ...updated } : u)),
+            }));
+        } catch (error) {
+            alert(`Couldn't ${suspend ? 'suspend' : 'reactivate'} this user: ${handleApiError(error)}`);
+        }
     };
 
     const columns = useMemo(
@@ -276,7 +298,7 @@ const UsersComponent: React.FC = () => {
                 cell: ({ row }) => getStatusBadge(row.original),
                 size: 120,
             }),
-            columnHelper.accessor('createdAt', {
+            columnHelper.accessor('lastActiveAt', {
                 header: ({ column }) => {
                     return (
                         <Button
@@ -289,9 +311,11 @@ const UsersComponent: React.FC = () => {
                         </Button>
                     );
                 },
+                // Recorded since 2026-12-02; people not seen since then show "Not yet".
                 cell: ({ getValue }) => (
-                    <div className="text-gray-600">{formatDate(getValue() ?? '')}</div>
+                    <div className="text-gray-600">{getValue() ? formatDate(getValue() as string) : 'Not yet'}</div>
                 ),
+                sortUndefined: 'last',
                 size: 150,
             }),
             columnHelper.display({
@@ -326,6 +350,16 @@ const UsersComponent: React.FC = () => {
                                     <Edit className="w-4 h-4 mr-2" />
                                     Edit User
                                 </DropdownMenuItem>
+                                {user.id !== currentAdminId && (
+                                    <DropdownMenuItem onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleSuspended(user);
+                                    }}>
+                                        {isSuspended(user)
+                                            ? <><UserCheck className="w-4 h-4 mr-2" />Reactivate User</>
+                                            : <><UserX className="w-4 h-4 mr-2" />Suspend User</>}
+                                    </DropdownMenuItem>
+                                )}
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
                                     onClick={(e) => {
@@ -345,7 +379,8 @@ const UsersComponent: React.FC = () => {
                 size: 80,
             }),
         ],
-        []
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [currentAdminId]
     );
 
     const table = useReactTable({
@@ -577,7 +612,7 @@ const UsersComponent: React.FC = () => {
                                 <Calendar className="w-5 h-5 text-gray-500" />
                                 <div>
                                     <div className="text-sm font-medium">Last Active</div>
-                                    <div className="text-sm text-gray-600">{formatDate(selectedUser?.createdAt || '')}</div>
+                                    <div className="text-sm text-gray-600">{selectedUser?.lastActiveAt ? formatDate(selectedUser.lastActiveAt) : 'Not yet'}</div>
                                 </div>
                             </div>
 

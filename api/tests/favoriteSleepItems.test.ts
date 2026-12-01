@@ -54,7 +54,7 @@ describe('favourite sleep sounds and stories', () => {
     await getFavoriteSleepItems(request(), res);
 
     expect(mockPrisma.userFavoriteSleepItem.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: 'user-1' } }),
+      expect.objectContaining({ where: { userId: 'user-1', OR: [{ sound: { isActive: true } }, { story: { isActive: true } }] } }),
     );
     const { data } = res.json.mock.calls[0][0];
     expect(data[0]).toMatchObject({ type: 'sound', itemId: 'sound-1', item: { title: 'Rain', audioUrl: 'https://x/rain.mp3' } });
@@ -62,7 +62,7 @@ describe('favourite sleep sounds and stories', () => {
   });
 
   it('adds a sound for the caller without failing on a repeat', async () => {
-    mockPrisma.sleepSound.findUnique.mockResolvedValue({ id: 'sound-1' });
+    mockPrisma.sleepSound.findUnique.mockResolvedValue({ id: 'sound-1', isActive: true });
     mockPrisma.userFavoriteSleepItem.upsert.mockResolvedValue(soundRow);
     const res = mockResponse();
 
@@ -77,7 +77,7 @@ describe('favourite sleep sounds and stories', () => {
   });
 
   it('adds a story against the story id, not the sound id', async () => {
-    mockPrisma.sleepStory.findUnique.mockResolvedValue({ id: 'story-1' });
+    mockPrisma.sleepStory.findUnique.mockResolvedValue({ id: 'story-1', isActive: true });
     mockPrisma.userFavoriteSleepItem.upsert.mockResolvedValue(storyRow);
     const res = mockResponse();
 
@@ -95,6 +95,16 @@ describe('favourite sleep sounds and stories', () => {
       await addFavoriteSleepItem(request({ body }), res);
       expect(res.status).toHaveBeenCalledWith(400);
     }
+    expect(mockPrisma.userFavoriteSleepItem.upsert).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 for a sound the admin turned off', async () => {
+    mockPrisma.sleepSound.findUnique.mockResolvedValue({ id: 'sound-1', isActive: false });
+    const res = mockResponse();
+
+    await addFavoriteSleepItem(request({ body: { type: 'sound', itemId: 'sound-1' } }), res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
     expect(mockPrisma.userFavoriteSleepItem.upsert).not.toHaveBeenCalled();
   });
 

@@ -636,7 +636,8 @@ const ChallengeComponent: React.FC = () => {
         setLoading(true);
         setError('');
         try {
-            const response = await challengeService.getAll();
+            // The API returns 10 by default and at most 100.
+            const response = await challengeService.getAll({ limit: 100 });
             if (response.success) {
                 const data = response.data as any;
                 if (Array.isArray(data)) {

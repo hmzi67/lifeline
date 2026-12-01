@@ -1,4 +1,15 @@
+import { JOIN_STATUS } from './challengeJoin.js';
+
 export type ChallengePhase = 'live' | 'upcoming' | 'ended';
+
+/** What an admin can set a challenge's status to. Always stored in capitals. */
+export const CHALLENGE_STATUSES = ['ACTIVE', 'INACTIVE', 'DRAFT', 'COMPLETED'] as const;
+
+/** Old rows were stored as 'active'; compare without caring about case. */
+const statusIs = (status: string | null | undefined, wanted: string) => status?.toUpperCase() === wanted;
+
+/** Whether the admin has closed the challenge. */
+export const isChallengeCompleted = (challenge: { status: string | null }) => statusIs(challenge.status, 'COMPLETED');
 
 /** Statuses an admin uses to keep a challenge out of the app. */
 export const HIDDEN_CHALLENGE_STATUSES = ['DRAFT', 'INACTIVE'];
@@ -12,7 +23,25 @@ export const visibleChallengeWhere = {
 /** Whether users may see (and so join) this challenge. */
 export const isChallengeVisible = (challenge: { approvalStatus: string; status: string | null }) =>
   challenge.approvalStatus === 'APPROVED' &&
-  (challenge.status === null || !HIDDEN_CHALLENGE_STATUSES.includes(challenge.status));
+  (challenge.status === null || !HIDDEN_CHALLENGE_STATUSES.includes(challenge.status.toUpperCase()));
+
+/** Midnight UTC of today: an end date (a calendar day) before this has passed. */
+const startOfTodayUtc = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+/**
+ * Prisma filter for the app's challenge list: challenges still open (not closed by an admin and
+ * not past their end date), plus any the user joined, which stay as their history.
+ */
+export const openOrJoinedChallengeWhere = (userId: string | null, now = new Date()) => {
+  const open = {
+    AND: [
+      { OR: [{ status: null }, { NOT: { status: { equals: 'COMPLETED', mode: 'insensitive' as const } } }] },
+      { OR: [{ endDate: null }, { endDate: { gte: startOfTodayUtc(now) } }] },
+    ],
+  };
+  if (!userId) return open;
+  return { OR: [open, { userChallenges: { some: { userId, status: JOIN_STATUS.JOINED } } }] };
+};
 
 type TimedChallenge = {
   status: string | null;
@@ -23,7 +52,7 @@ type TimedChallenge = {
 
 /** Where a challenge is in its timeline, so the app can split "Happening Now" from "Coming up". */
 export const challengePhase = (challenge: TimedChallenge, now = new Date()): ChallengePhase => {
-  if (challenge.status === 'COMPLETED') return 'ended';
+  if (isChallengeCompleted(challenge)) return 'ended';
   if (challenge.endDate) {
     // endDate is a calendar day; the challenge runs until that day is over.
     const endOfDay = new Date(challenge.endDate);
@@ -48,5 +77,5 @@ export const challengeLastDay = (challenge: Omit<TimedChallenge, 'status'> & { d
 /** Whether the last day has begun somewhere on Earth (or the admin closed the challenge). */
 export const canCompleteChallenge = (challenge: TimedChallenge & { durationDays: number | null }, now = new Date()): boolean => {
   const lastDay = challengeLastDay(challenge);
-  return challenge.status === 'COMPLETED' || !lastDay || Date.parse(`${lastDay}T00:00:00Z`) - 14 * 3_600_000 <= now.getTime();
+  return isChallengeCompleted(challenge) || !lastDay || Date.parse(`${lastDay}T00:00:00Z`) - 14 * 3_600_000 <= now.getTime();
 };

@@ -12,6 +12,7 @@ export const dietPlanBody = z.object({
   description: text(5000),
   image: url,
   cuisineName: text(100),
+  dietType: text(50),
   gender: text(20),
   goal: text(50),
 });
@@ -49,6 +50,7 @@ export const exerciseDetailBody = z.object({
   reps: numeric,
   calories: numeric,
   timeRequired: numeric,
+  restSeconds: numeric,
   mediaUrl: url,
   instructions: text(10000),
 });

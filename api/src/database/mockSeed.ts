@@ -358,12 +358,12 @@ async function seedMeditationSessions(meditationIds: string[]) {
 async function seedChallenges() {
   log('15 / Challenges');
   const defs = [
-    { name: '30-Day Push-Up Challenge',    purpose: 'strength', description: 'Build upper body strength progressively over 30 days',  status: 'active' },
-    { name: '7-Day Hydration Challenge',   purpose: 'wellness', description: 'Drink 2.5L of water every day for 7 days',              status: 'active' },
-    { name: 'Plank Progression Challenge', purpose: 'core',     description: 'Increase plank hold duration daily over 14 days',       status: 'active' },
-    { name: '15-Day Step Count Challenge', purpose: 'wellness', description: 'Hit a daily step target to improve activity levels',      status: 'active' },
-    { name: '21-Day Mobility Challenge',   purpose: 'recovery', description: 'Improve flexibility and reduce stiffness over 21 days',  status: 'active' },
-    { name: 'Morning Routine Challenge',   purpose: 'habit',    description: 'Build a consistent healthy morning routine',             status: 'active' },
+    { name: '30-Day Push-Up Challenge',    purpose: 'strength', description: 'Build upper body strength progressively over 30 days',  status: 'ACTIVE' },
+    { name: '7-Day Hydration Challenge',   purpose: 'wellness', description: 'Drink 2.5L of water every day for 7 days',              status: 'ACTIVE' },
+    { name: 'Plank Progression Challenge', purpose: 'core',     description: 'Increase plank hold duration daily over 14 days',       status: 'ACTIVE' },
+    { name: '15-Day Step Count Challenge', purpose: 'wellness', description: 'Hit a daily step target to improve activity levels',      status: 'ACTIVE' },
+    { name: '21-Day Mobility Challenge',   purpose: 'recovery', description: 'Improve flexibility and reduce stiffness over 21 days',  status: 'ACTIVE' },
+    { name: 'Morning Routine Challenge',   purpose: 'habit',    description: 'Build a consistent healthy morning routine',             status: 'ACTIVE' },
   ];
 
   const created = [];
