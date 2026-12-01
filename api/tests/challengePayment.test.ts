@@ -42,6 +42,7 @@ const {
   challengeProductPrice,
   confirmStripeCheckout,
   handleAppleChallengeNotification,
+  handleChallengeChargeRefunded,
   handleChallengePaymentIntent,
   isChallengePrice,
   recordApplePurchase,
@@ -390,5 +391,31 @@ describe('App Store refund notifications', () => {
     expect(await handleAppleChallengeNotification({ productId: 'challenge_usd_7', transactionId: 'tx-1' }, 'ONE_TIME_CHARGE'))
       .toEqual({ handled: false, reason: 'challenge_purchase' });
     expect(fees[0].status).toBe('PAID');
+  });
+});
+
+describe('Stripe refunds', () => {
+  beforeEach(async () => {
+    const fee = await mockPrisma.challengeFee.create({
+      data: { userId: 'user-1', challengeId: 'challenge-1', amount: 7, method: 'stripe', status: 'PAID' },
+    });
+    fee.providerReference = 'pi_1';
+  });
+
+  it('removes the user and tells them when a challenge fee is refunded in full', async () => {
+    const charge: any = { id: 'ch_1', payment_intent: 'pi_1', refunded: true, amount: 700, amount_refunded: 700 };
+
+    expect(await handleChallengeChargeRefunded(charge)).toBe(true);
+
+    expect(fees[0].status).toBe('REFUNDED');
+    expect(mockPrisma.userChallenge.deleteMany).toHaveBeenCalledTimes(1);
+    expect(mockNotifyUser).toHaveBeenCalledWith('user-1', expect.objectContaining({ title: 'Challenge payment refunded' }));
+  });
+
+  it('keeps the user in after a partial refund, and leaves other charges alone', async () => {
+    expect(await handleChallengeChargeRefunded({ payment_intent: 'pi_1', refunded: false, amount: 700, amount_refunded: 100 } as any)).toBe(true);
+    expect(fees[0].status).toBe('PAID');
+    expect(await handleChallengeChargeRefunded({ payment_intent: 'pi_subscription', refunded: true, amount: 999, amount_refunded: 999 } as any)).toBe(false);
+    expect(mockPrisma.userChallenge.deleteMany).not.toHaveBeenCalled();
   });
 });

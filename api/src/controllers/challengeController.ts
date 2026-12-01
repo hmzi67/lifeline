@@ -23,6 +23,7 @@ import { AppStoreServiceError } from '../services/appStoreService.js';
 import { partialWithoutDefaults } from '../utils/partialWithoutDefaults.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
 import { JOIN_STATUS, type JoinStatus } from '../services/challengeJoin.js';
+import { challengeScreen, CHALLENGES_SCREEN } from '../utils/notificationScreens.js';
 
 // ---------------- Types ----------------
 type PaginationQuery = {
@@ -596,7 +597,7 @@ export const reviewChallenge = async (req: Request<{ id: string }>, res: Respons
         body: approved
           ? `"${name}" is now live for everyone to join.`
           : `"${name}" was not approved${rejectionReason ? `: ${rejectionReason}` : '.'}`,
-        data: { challengeId: id },
+        data: { challengeId: id, screen: approved ? challengeScreen(id) : CHALLENGES_SCREEN },
       });
     }
 
@@ -696,7 +697,7 @@ export const resolveChallengeReports = async (req: Request<{ id: string }>, res:
         type: 'challenge',
         title: 'Challenge removed',
         body: `"${challenge.name ?? 'Your challenge'}" was removed after a review of user reports.`,
-        data: { challengeId: id },
+        data: { challengeId: id, screen: CHALLENGES_SCREEN },
       });
     }
 
@@ -842,7 +843,7 @@ export const reviewJoinRequest = async (req: Request<{ requestId: string }>, res
         : isPaid
           ? `Your request to join "${name}" was approved. Pay the entry fee to join.`
           : `You joined "${name}". Good luck!`,
-      data: { challengeId: request.challenge.id },
+      data: { challengeId: request.challenge.id, screen: approved ? challengeScreen(request.challenge.id) : CHALLENGES_SCREEN },
     });
 
     sendResponse(res, 200, { id: requestId, status }, approved ? 'Join request approved' : 'Join request rejected');

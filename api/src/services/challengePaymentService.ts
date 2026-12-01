@@ -5,6 +5,7 @@ import { getOrCreateAppAccountToken, verifySignedTransaction } from './appStoreS
 import { challengePhase, isChallengeVisible } from './challengeTimeline.js';
 import { JOIN_STATUS } from './challengeJoin.js';
 import { notifyUser } from './notificationService.js';
+import { challengeScreen, CHALLENGES_SCREEN } from '../utils/notificationScreens.js';
 
 /** Lengths a user can choose for a challenge they submit. */
 export const CHALLENGE_DURATIONS = [7, 14, 30] as const;
@@ -124,7 +125,7 @@ const finalizeFee = async (feeId: string) => {
       type: 'challenge',
       title: 'Challenge joined',
       body: `You joined "${challenge?.name ?? 'a challenge'}". Good luck!`,
-      data: { challengeId: joined.fee.challengeId },
+      data: { challengeId: joined.fee.challengeId, screen: joined.fee.challengeId ? challengeScreen(joined.fee.challengeId) : CHALLENGES_SCREEN },
     });
   }
   return joined.fee;
@@ -156,7 +157,7 @@ const refundFee = async (feeId: string) => {
       type: 'challenge',
       title: 'Challenge payment refunded',
       body: `Your payment for "${challenge?.name ?? 'a challenge'}" was refunded, so you are no longer in that challenge.`,
-      data: { challengeId: refunded.fee.challengeId },
+      data: { challengeId: refunded.fee.challengeId, screen: CHALLENGES_SCREEN },
     });
   }
   return refunded.fee;
@@ -267,6 +268,22 @@ export const handleChallengePaymentIntent = async (intent: Stripe.PaymentIntent)
   return true;
 };
 
+/**
+ * A Stripe charge was refunded (Android pays challenge fees with Stripe). Refunded in full, the
+ * fee is reversed as an App Store refund is: the user leaves the challenge and gets a push. Only
+ * App Store refunds were handled, so a Stripe-refunded user stayed in and was never told.
+ * Returns whether the charge was for a challenge fee.
+ */
+export const handleChallengeChargeRefunded = async (charge: Stripe.Charge): Promise<boolean> => {
+  const intentId = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+  if (!intentId) return false;
+  const fee = await prisma.challengeFee.findUnique({ where: { providerReference: intentId } });
+  if (!fee) return false;
+  // A partial refund (a goodwill credit, say) keeps the user in the challenge.
+  if (charge.refunded || charge.amount_refunded >= charge.amount) await refundFee(fee.id);
+  return true;
+};
+
 // ---------------------------------------------------------------- App Store (iOS)
 
 /**
@@ -325,6 +342,7 @@ const recordUnmatchedPurchase = async (userId: string, transactionId: string, pr
       title: 'Challenge payment received',
       body: 'We received your payment, but that challenge is no longer available, so you were not added to it. '
         + 'You can ask Apple for a refund at reportaproblem.apple.com.',
+      data: { screen: CHALLENGES_SCREEN },
     });
     return fee;
   } catch (error) {

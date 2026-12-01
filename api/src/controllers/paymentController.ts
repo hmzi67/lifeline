@@ -2,7 +2,8 @@ import { prisma } from '../config/database.js';
 import { Request, Response } from 'express';
 import Stripe from 'stripe';
 import { z } from 'zod';
-import { handleChallengePaymentIntent } from '../services/challengePaymentService.js';
+import { handleChallengeChargeRefunded, handleChallengePaymentIntent } from '../services/challengePaymentService.js';
+import { handlePlanChargeRefunded } from '../services/planRefundService.js';
 import { applyDiscount, CouponError, findUsableCoupon, recordCouponUsage } from '../services/couponService.js';
 import { findActiveAppStoreLicense } from '../services/subscriptionAccessService.js';
 
@@ -782,6 +783,15 @@ export const handleStripeWebhook = async (req: Request, res: Response) => {
           select: { id: true },
         });
         if (payment) await finalizePaidAccess(stripe, payment.id, paymentIntent);
+        break;
+      }
+
+      case 'charge.refunded': {
+        // A challenge fee refunded in Stripe: the user leaves the challenge and is told.
+        // A plan payment refunded in Stripe: the plan ends now and the user is told.
+        const charge = event.data.object as Stripe.Charge;
+        console.log('Charge refunded:', charge.id);
+        if (!(await handleChallengeChargeRefunded(charge))) await handlePlanChargeRefunded(charge);
         break;
       }
 
