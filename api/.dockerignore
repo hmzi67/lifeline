@@ -6,3 +6,12 @@ firebase-service-account*.json
 # Installed inside the image by npm ci; a host copy must never overwrite it.
 node_modules
 dist
+
+# Not needed to build or run; uploads/ and logs/ are bind mounts on the server and can be large.
+uploads
+logs
+tests
+coverage
+.env
+*.http
+*.postman_collection.json

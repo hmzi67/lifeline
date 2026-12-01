@@ -1,42 +1,49 @@
-# Use Node.js 20 (Debian-based, Prisma compatible)
-FROM node:20-slim
+# Two stages: the first compiles with every dev dependency, the second keeps only what the API
+# needs to run (production dependencies, compiled dist/, the Prisma schema and migrations, Apple
+# root certificates). This takes the image from about 2.5 GB to a few hundred MB.
 
-# Set working directory
+# ---- Build ----
+FROM node:20-slim AS build
 WORKDIR /app
 
-# Install system dependencies (required for Prisma + OpenSSL)
-RUN apt-get update && apt-get install -y openssl
+# OpenSSL for Prisma.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 
-# Copy package files first (better caching)
 COPY package*.json ./
-
-# Install exactly what package-lock.json pins (fails if it is out of date); no build here
+# Exactly what package-lock.json pins (fails if it is out of date), dev dependencies included.
 RUN npm ci
 
-# Copy full source code (IMPORTANT: Prisma schema must exist before generate)
-COPY . .
-
-# Generate Prisma client (now schema exists)
+COPY prisma ./prisma
 RUN npx prisma generate
 
-# Build TypeScript project
+COPY tsconfig.json ./
+COPY src ./src
 RUN npm run build
 
+# ---- Run ----
+FROM node:20-slim
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+
 # Runtime is production: errors-only logs, secure session cookie, generic error bodies.
-# Set after the build so npm ci above still gets dev dependencies.
 ENV NODE_ENV=production
 
-# Create runtime directories
-RUN mkdir -p uploads logs
+COPY --chown=node:node package*.json ./
+# Production dependencies only. prisma (the CLI) is one, so `npx prisma migrate deploy` still works.
+RUN npm ci --omit=dev && npm cache clean --force
 
-# Fix permissions (safe for production containers)
-RUN chown -R node:node /app
+COPY --chown=node:node prisma ./prisma
+RUN npx prisma generate
+COPY --chown=node:node certs ./certs
+COPY --chown=node:node --from=build /app/dist ./dist
 
-# Switch to non-root user
+# uploads/ and logs/ are bind mounts on the server; they must exist for the node user.
+# (--chown on each COPY instead of a final `chown -R`, which copied node_modules into a second layer.)
+RUN mkdir -p uploads logs && chown -R node:node uploads logs /app/node_modules/.prisma
+
 USER node
-
-# Expose API port
 EXPOSE 3000
 
-# Start app
-CMD ["npm", "start"]
+# Data scripts run compiled: `docker exec lifeline_api node dist/database/<script>.js --apply`.
+CMD ["node", "dist/server.js"]
