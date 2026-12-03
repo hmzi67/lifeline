@@ -16,6 +16,8 @@ const USER_SETTINGS_DEFAULTS = {
   theme: 'system',
   notificationsEnabled: true,
   waterReminderEnabled: true,
+  walkReminderEnabled: true,
+  dailyStepGoal: 7000,
   language: 'en',
   unitSystem: 'metric',
 } as const;
@@ -24,6 +26,8 @@ const USER_SETTING_KEY_MAP = {
   theme: 'theme',
   notificationsEnabled: 'notifications_enabled',
   waterReminderEnabled: 'water_reminder_enabled',
+  walkReminderEnabled: 'walk_reminder_enabled',
+  dailyStepGoal: 'daily_step_goal',
   language: 'language',
   unitSystem: 'unit_system',
 } as const;
@@ -32,8 +36,23 @@ type UserSettingsPayload = {
   theme?: string;
   notificationsEnabled?: boolean;
   waterReminderEnabled?: boolean;
+  walkReminderEnabled?: boolean;
+  dailyStepGoal?: number;
   language?: string;
   unitSystem?: string;
+};
+
+/** The app's limits for the daily step goal (utils/walkReminders.ts in the app). */
+export const MIN_STEP_GOAL = 1000;
+export const MAX_STEP_GOAL = 30000;
+
+export const isValidStepGoal = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= MIN_STEP_GOAL && value <= MAX_STEP_GOAL;
+
+/** A stored goal, or the default when none (or a broken one) is stored. */
+export const stepGoalOf = (stored: string | undefined): number => {
+  const value = Number(stored);
+  return isValidStepGoal(value) ? value : USER_SETTINGS_DEFAULTS.dailyStepGoal;
 };
 
 const USER_PUBLIC_SELECT = {
@@ -180,6 +199,11 @@ export const getUserSettings = async (req: Request, res: Response) => {
           valueByKey.get(USER_SETTING_KEY_MAP.waterReminderEnabled) !== undefined
             ? valueByKey.get(USER_SETTING_KEY_MAP.waterReminderEnabled) === 'true'
             : USER_SETTINGS_DEFAULTS.waterReminderEnabled,
+        walkReminderEnabled:
+          valueByKey.get(USER_SETTING_KEY_MAP.walkReminderEnabled) !== undefined
+            ? valueByKey.get(USER_SETTING_KEY_MAP.walkReminderEnabled) === 'true'
+            : USER_SETTINGS_DEFAULTS.walkReminderEnabled,
+        dailyStepGoal: stepGoalOf(valueByKey.get(USER_SETTING_KEY_MAP.dailyStepGoal)),
         language: valueByKey.get(USER_SETTING_KEY_MAP.language) || USER_SETTINGS_DEFAULTS.language,
         unitSystem: valueByKey.get(USER_SETTING_KEY_MAP.unitSystem) || USER_SETTINGS_DEFAULTS.unitSystem,
       },
@@ -222,6 +246,23 @@ export const updateUserSettings = async (req: Request, res: Response) => {
         key: USER_SETTING_KEY_MAP.waterReminderEnabled,
         value: String(payload.waterReminderEnabled),
       });
+    }
+
+    if (typeof payload.walkReminderEnabled === 'boolean') {
+      upsertEntries.push({
+        key: USER_SETTING_KEY_MAP.walkReminderEnabled,
+        value: String(payload.walkReminderEnabled),
+      });
+    }
+
+    if (payload.dailyStepGoal !== undefined) {
+      if (!isValidStepGoal(payload.dailyStepGoal)) {
+        return res.status(400).json({
+          success: false,
+          message: `Daily step goal must be a whole number from ${MIN_STEP_GOAL} to ${MAX_STEP_GOAL}`,
+        });
+      }
+      upsertEntries.push({ key: USER_SETTING_KEY_MAP.dailyStepGoal, value: String(payload.dailyStepGoal) });
     }
 
     if (typeof payload.language === 'string') {

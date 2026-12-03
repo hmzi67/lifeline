@@ -37,6 +37,9 @@ export const userSettingsBody = z.object({
   theme: text(20),
   notificationsEnabled: flag,
   waterReminderEnabled: flag,
+  walkReminderEnabled: flag,
+  // Range checked in updateUserSettings (MIN_STEP_GOAL..MAX_STEP_GOAL).
+  dailyStepGoal: z.number().nullish(),
   language: text(20),
   unitSystem: text(20),
 });
