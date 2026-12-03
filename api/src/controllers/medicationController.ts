@@ -5,6 +5,7 @@ import { verifyAccessToken } from '../utils/accessToken.js';
 import { getMediaCategory } from '../middleware/upload.js';
 import { config } from '../config/index.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
+import { dosesPerDay, parseDoseTimes } from '../utils/medicationDoses.js';
 
 // Helper function to get userId from token
 const getUserIdFromToken = (req: Request): string | null => {
@@ -42,6 +43,9 @@ export const createMedication = async (req: Request, res: Response) => {
       });
     }
 
+    const doseTimes = parseDoseTimes(req.body.doseTimes, frequency);
+    if (doseTimes.error) return res.status(400).json({ success: false, message: doseTimes.error });
+
     // Handle file upload - construct URL from uploaded file
     let imageUrl = image || null;
     if (req.file) {
@@ -59,6 +63,7 @@ export const createMedication = async (req: Request, res: Response) => {
         dose,
         frequency,
         reminderTime: reminderTime ? new Date(reminderTime) : null,
+        doseTimes: doseTimes.times ?? [],
         image: imageUrl,
         icon: icon || null,
         appearanceColor: appearanceColor || null,
@@ -230,6 +235,15 @@ export const updateMedication = async (req: Request, res: Response) => {
       });
     }
 
+    // Times sent with the change; otherwise the saved ones stay while they still fit the
+    // frequency (a change from twice to three times daily without new times drops them).
+    const nextFrequency = frequency ?? existingMedication.frequency;
+    const parsedTimes = parseDoseTimes(req.body.doseTimes, nextFrequency);
+    if (parsedTimes.error) return res.status(400).json({ success: false, message: parsedTimes.error });
+    const savedTimes = (existingMedication as { doseTimes?: string[] }).doseTimes ?? [];
+    const doseTimes = parsedTimes.times
+      ?? (savedTimes.length === dosesPerDay(nextFrequency) ? savedTimes : []);
+
     // Handle file upload - construct URL from uploaded file
     let imageUrl = image !== undefined ? image : (existingMedication as any).image;
     if (req.file) {
@@ -247,6 +261,7 @@ export const updateMedication = async (req: Request, res: Response) => {
         dose,
         frequency,
         reminderTime: reminderTime === null ? null : (reminderTime ? new Date(reminderTime) : existingMedication.reminderTime),
+        doseTimes,
         image: imageUrl,
         icon: icon !== undefined ? icon : existingMedication.icon
       } as any

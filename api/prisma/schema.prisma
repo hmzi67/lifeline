@@ -856,6 +856,9 @@ model Medication {
   dose                String?              @db.VarChar(50)
   frequency           String?              @db.VarChar(50)
   reminderTime        DateTime?            @map("reminder_time") @db.Time(6)
+  /// Each dose's time ("HH:MM", the phone's wall clock), earliest first; empty for medicines saved
+  /// before 2026-12-03, whose later doses are worked out from reminderTime.
+  doseTimes           String[]             @default([]) @map("dose_times")
   image               String?              @db.Text
   icon                String?              @db.Text
   appearanceColor     String?              @map("appearance_color") @db.VarChar(20)

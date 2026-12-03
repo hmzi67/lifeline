@@ -85,6 +85,14 @@ describe('submitChallenge', () => {
     return res;
   };
 
+  it('takes a 1-day challenge: $1, ending on its start day', async () => {
+    const res = await submit({ name: 'One Day', description: 'Walk 10k today', scheduledAt: hoursFromNow(24).toISOString(), durationDays: 1 });
+    expect(res.statusCode).toBe(201);
+    const { data } = mockPrisma.challenge.create.mock.calls[0][0];
+    expect(data).toMatchObject({ entryFee: 1, durationDays: 1 });
+    expect(data.endDate.toISOString().slice(0, 10)).toBe(data.scheduledAt.toISOString().slice(0, 10));
+  });
+
   it('stores the submission as pending for the caller, ignoring spoofed review fields', async () => {
     const res = await submit({
       name: 'Morning Run',

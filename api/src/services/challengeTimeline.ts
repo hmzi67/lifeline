@@ -48,17 +48,17 @@ type TimedChallenge = {
   scheduledAt: Date | null;
   startDate: Date | null;
   endDate: Date | null;
+  /** Used for the last day when there is no end date (challenges the team saved with a length only). */
+  durationDays?: number | null;
 };
 
 /** Where a challenge is in its timeline, so the app can split "Happening Now" from "Coming up". */
 export const challengePhase = (challenge: TimedChallenge, now = new Date()): ChallengePhase => {
   if (isChallengeCompleted(challenge)) return 'ended';
-  if (challenge.endDate) {
-    // endDate is a calendar day; the challenge runs until that day is over.
-    const endOfDay = new Date(challenge.endDate);
-    endOfDay.setUTCHours(23, 59, 59, 999);
-    if (endOfDay < now) return 'ended';
-  }
+  // The last day is a calendar day (the end date, or start + length); it runs until that day is over.
+  // Without the length, a challenge saved with no end date never ended.
+  const lastDay = challengeLastDay({ ...challenge, durationDays: challenge.durationDays ?? null });
+  if (lastDay && Date.parse(`${lastDay}T23:59:59.999Z`) < now.getTime()) return 'ended';
   const start = challenge.scheduledAt ?? challenge.startDate;
   return start && start > now ? 'upcoming' : 'live';
 };

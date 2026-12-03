@@ -515,6 +515,9 @@ export const getMedicationStats = async (req: Request, res: Response) => {
         case 'three times daily':
           expectedDoses = daysBack * 3;
           break;
+        case 'four times daily':
+          expectedDoses = daysBack * 4;
+          break;
         case 'weekly':
           expectedDoses = Math.ceil(daysBack / 7);
           break;

@@ -7,8 +7,8 @@ import { JOIN_STATUS } from './challengeJoin.js';
 import { notifyUser } from './notificationService.js';
 import { challengeScreen, CHALLENGES_SCREEN } from '../utils/notificationScreens.js';
 
-/** Lengths a user can choose for a challenge they submit. */
-export const CHALLENGE_DURATIONS = [7, 14, 30] as const;
+/** Lengths a user can choose for a challenge they submit (1 day added 2026-12-03). */
+export const CHALLENGE_DURATIONS = [1, 7, 14, 30] as const;
 export type ChallengeDuration = (typeof CHALLENGE_DURATIONS)[number];
 
 /** USD per day charged to joiners of user-submitted challenges. */

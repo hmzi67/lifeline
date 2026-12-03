@@ -90,6 +90,17 @@ describe('challenge status case', () => {
     expect(mockPrisma.challenge.create).not.toHaveBeenCalled();
   });
 
+  it('ends a challenge saved with a length but no end date once its last day is over', () => {
+    const challenge = { status: 'ACTIVE', scheduledAt: new Date('2026-12-01T09:00:00Z'), startDate: null, endDate: null, durationDays: 3 };
+    // Days: 1, 2 and 3 December.
+    expect(challengePhase(challenge, new Date('2026-12-03T20:00:00Z'))).toBe('live');
+    expect(challengePhase(challenge, new Date('2026-12-04T00:30:00Z'))).toBe('ended');
+    // A 1-day challenge is live on its day only.
+    const oneDay = { ...challenge, durationDays: 1 };
+    expect(challengePhase(oneDay, new Date('2026-12-01T12:00:00Z'))).toBe('live');
+    expect(challengePhase(oneDay, new Date('2026-12-02T00:30:00Z'))).toBe('ended');
+  });
+
   it('reads old lowercase rows the same as capitals', () => {
     const base = { scheduledAt: null, startDate: null, endDate: null };
     expect(challengePhase({ ...base, status: 'completed' })).toBe('ended');

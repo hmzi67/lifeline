@@ -61,6 +61,8 @@ export const medicationBody = z.object({
   dose: text(100),
   frequency: text(100),
   reminderTime: dateText,
+  // An array, or a string from a multipart form; checked in the controller (parseDoseTimes).
+  doseTimes: z.union([z.array(z.string().max(5)).max(6), z.string().max(80)]).nullish(),
   image: url,
   icon: text(100),
   appearanceColor: text(50),
