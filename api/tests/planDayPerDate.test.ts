@@ -57,7 +57,8 @@ describe('diet plan: one day per date', () => {
 
   it('reopens an unticked day and restarts at once', async () => {
     await advance({ currentDay: 5, dayOpensOn: day('2026-12-01') }, { currentDay: 4, date: '2026-11-30' });
-    expect(saved()).toEqual({ currentDay: 4, dayOpensOn: null });
+    // Today is day 4 again: the plan's calendar restarts so that it stays there.
+    expect(saved()).toEqual({ currentDay: 4, dayOpensOn: null, startedAt: new Date('2026-11-27T09:00:00Z') });
   });
 
   it('leaves days without meals out of the menu', () => {

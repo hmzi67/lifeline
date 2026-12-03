@@ -2,8 +2,9 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { Request, Response } from 'express';
 import { isPublished } from '../utils/contentStatus.js';
-import { dayAfter, dayKeyOf, localDayKey } from '../utils/planDays.js';
+import { dayAfter, dayKeyOf, filledDays, finishedPlanDays, localDayKey, openPlanDay, planLengthDays } from '../utils/planDays.js';
 import { withMealsInTimeOrder } from '../utils/mealOrder.js';
+import { catchUpDietPlanDay, planStartedOn } from '../services/planDayCatchUp.js';
 import { userCalorieTarget } from '../utils/portionScale.js';
 import { AdaptedDay, adaptDay, dayLimit, fitPlanWithDays, loadDayIntake, openMenuDayId } from '../utils/dayFit.js';
 import { userExcludedFoods, withExcludedNote } from '../services/planAllergens.js';
@@ -21,6 +22,8 @@ const planInclude = {
 export const getUserActiveDietPlan = async (req: Request, res: Response): Promise<void> => {
   try {
     const { userId } = req.params;
+    // The plan follows the calendar: on its Nth date the user is on day N.
+    await catchUpDietPlanDay(userId, req.query?.date);
 
     const activePlan = await prisma.userActiveDietPlan.findFirst({
       where: openPlanWhere(userId),
@@ -76,6 +79,22 @@ export const getUserActiveDietPlan = async (req: Request, res: Response): Promis
         dayNote = day.dayNote;
       }
     }
+    // The days before today's whose meals were all eaten (skipped days aren't), for the day strip.
+    // Best effort: without it the app falls back to ticking every earlier day.
+    let finishedDays: number[] | undefined;
+    if (activePlan.diet && activePlan.startedAt) {
+      try {
+        const dayKey = localDayKey(req.query?.date);
+        const length = planLengthDays(activePlan.diet.duration, filledDays(activePlan.diet.dietPlanDays).length);
+        const [startedOn, logs] = await Promise.all([
+          planStartedOn(userId, activePlan.startedAt),
+          prisma.dietMealLog.findMany({ where: { activePlanId: activePlan.id }, select: { mealId: true, date: true } }),
+        ]);
+        finishedDays = finishedPlanDays(activePlan.diet.dietPlanDays, startedOn, openPlanDay(activePlan, dayKey, length), logs, activePlan.diet.duration);
+      } catch (error) {
+        console.error('Error working out finished plan days:', error);
+      }
+    }
     const fitted = activePlan.diet ? fitPlanWithDays(activePlan.diet, target, adapted) : null;
     // With a note on each meal that holds a food the user excludes, and on the plan.
     const excluded = await userExcludedFoods(userId);
@@ -91,7 +110,7 @@ export const getUserActiveDietPlan = async (req: Request, res: Response): Promis
       // Each day's meals in the order they are eaten (breakfast first), as the app lists them.
       // dayNote: why today's meals are smaller (or that they won't fit), for the plan screen.
       data: diet
-        ? { ...activePlan, diet: { ...diet, dietPlanDays: withMealsInTimeOrder(diet.dietPlanDays ?? []) }, dayNote, dayNoteFor: adapted?.dayId ?? null }
+        ? { ...activePlan, diet: { ...diet, dietPlanDays: withMealsInTimeOrder(diet.dietPlanDays ?? []) }, dayNote, dayNoteFor: adapted?.dayId ?? null, finishedDays }
         : activePlan,
       message: 'Active diet plan retrieved successfully'
     });
@@ -357,7 +376,7 @@ export const updateCurrentDay = async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    const activePlan = await prisma.userActiveDietPlan.findUnique({
+    let activePlan = await prisma.userActiveDietPlan.findUnique({
       where: { id }
     });
 
@@ -367,6 +386,11 @@ export const updateCurrentDay = async (req: Request, res: Response): Promise<voi
         message: 'Active diet plan not found'
       });
       return;
+    }
+    // Compare with today's day by the calendar, not a day the user skipped.
+    if (!activePlan.endedAt) {
+      await catchUpDietPlanDay(activePlan.userId, req.body.date);
+      activePlan = (await prisma.userActiveDietPlan.findUnique({ where: { id } })) ?? activePlan;
     }
 
     // A plan moves on one day per calendar date. Going back (start again, or a meal unticked after
@@ -386,10 +410,13 @@ export const updateCurrentDay = async (req: Request, res: Response): Promise<voi
       }
       dayOpensOn = dayAfter(today);
     }
+    // Going back (start again, or unticking a meal of a day finished today) restarts the calendar so
+    // today is that day; otherwise the plan would jump forward again on the next read.
+    const startedAt = currentDay < activePlan.currentDay ? new Date(Date.now() - (currentDay - 1) * 86_400_000) : undefined;
 
     const updatedPlan = await prisma.userActiveDietPlan.update({
       where: { id },
-      data: { currentDay, dayOpensOn },
+      data: { currentDay, dayOpensOn, ...(startedAt ? { startedAt } : {}) },
       include: {
         user: {
           select: {

@@ -4,6 +4,7 @@ import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { dayAfter, menuDayFor } from '../utils/planDays.js';
 import { userCalorieTarget } from '../utils/portionScale.js';
 import { adaptDay, dayLimit, isCurrentDate, loadDayIntake, mealKcal, openMenuDayId } from '../utils/dayFit.js';
+import { catchUpDietPlanDay } from '../services/planDayCatchUp.js';
 
 const prismaClient = prisma as any;
 
@@ -100,6 +101,8 @@ export const logMeal = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    // The plan follows the calendar: today's meals are today's plan day.
+    await catchUpDietPlanDay(userId, req.body.date);
     const [activePlan, meal] = await Promise.all([
       prisma.userActiveDietPlan.findFirst({
         where: {

@@ -46,6 +46,43 @@ export const localDayKey = (sent: unknown, now = new Date()): string => {
 export const dayAfter = (dayKey: string): Date => new Date(Date.parse(`${dayKey}T00:00:00Z`) + DAY_MS);
 
 /**
+ * The plan day the calendar gives `dayKey`: day 1 on the date the plan started, day 2 the next date,
+ * and so on, whether or not meals were logged. One past `length` once the plan's last day is over.
+ */
+export const calendarPlanDay = (startedOn: string, dayKey: string, length: number): number => {
+  const days = Math.floor((Date.parse(`${dayKey}T00:00:00Z`) - Date.parse(`${startedOn}T00:00:00Z`)) / DAY_MS);
+  if (!Number.isFinite(days)) return 1;
+  return Math.min(Math.max(1, days + 1), Math.max(1, length + 1));
+};
+
+/**
+ * The days before `beforeDay` whose meals were all logged on that day's date (day N falls on the
+ * Nth date from `startedOn`). Days the user skipped aren't in it, so the plan screen doesn't tick them.
+ */
+export const finishedPlanDays = <Day extends { dayNumber: number; dietPlanMeals?: { id: string }[] }>(
+  days: Day[],
+  startedOn: string,
+  beforeDay: number,
+  logs: { mealId: string; date: Date }[],
+  duration?: unknown,
+): number[] => {
+  const loggedOn = new Map<string, Set<string>>();
+  logs.forEach((log) => {
+    const key = dayKeyOf(log.date);
+    if (!loggedOn.has(key)) loggedOn.set(key, new Set());
+    loggedOn.get(key)!.add(log.mealId);
+  });
+  const start = Date.parse(`${startedOn}T00:00:00Z`);
+  const finished: number[] = [];
+  for (let planDay = 1; planDay < beforeDay; planDay++) {
+    const meals = menuDayFor(days, planDay, duration)?.dietPlanMeals ?? [];
+    const logged = loggedOn.get(dayKeyOf(new Date(start + (planDay - 1) * DAY_MS)));
+    if (meals.length && logged && meals.every((meal) => logged.has(meal.id))) finished.push(planDay);
+  }
+  return finished;
+};
+
+/**
  * The plan day a user is on at `dayKey`. A plan moves one day per calendar date: after a day is
  * finished the next one waits for the following date, and until then the finished day shows.
  */

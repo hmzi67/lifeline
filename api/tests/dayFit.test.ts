@@ -9,6 +9,8 @@ const mockPrisma: any = {
   dietMealLog: { findMany: jest.fn(), findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
   foodLog: { findMany: jest.fn() },
   cheatDay: { findMany: jest.fn() },
+  // No time zone saved: plan dates are UTC dates.
+  appSetting: { findUnique: jest.fn(async () => null) },
 };
 jest.mock('../src/config/database.js', () => ({ prisma: mockPrisma }));
 

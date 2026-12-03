@@ -14,6 +14,7 @@ import { toKg } from '../utils/bodyUnits.js';
 import { inMealTimeOrder } from '../utils/mealOrder.js';
 import { rowKcal } from '../utils/exerciseCalories.js';
 import { planDayOn } from '../utils/exercisePlanDays.js';
+import { catchUpDietPlanDay } from '../services/planDayCatchUp.js';
 
 /** The user's weight in kg from onboarding, for calories burned; undefined uses the default. */
 const userWeightKg = async (userId: string): Promise<number | undefined> => {
@@ -71,6 +72,8 @@ export const getCaloriesIntake = async (req: Request, res: Response) => {
     }
 
     const { date, startDate, endDate } = req.query;
+    // The plan follows the calendar: on its Nth date the user is on day N.
+    await catchUpDietPlanDay(userId, date);
 
     // The app sends the user's local day; meal and food logs are stored against it.
     const dayKey = /^\d{4}-\d{2}-\d{2}$/;
@@ -714,6 +717,9 @@ export const getProgressSummary = async (req: Request, res: Response) => {
         message: 'User not authenticated',
       });
     }
+
+    // The plan follows the calendar: on its Nth date the user is on day N.
+    await catchUpDietPlanDay(userId, req.query.date);
 
     // Run all queries in parallel for efficiency
     // Prefer the client's local calendar day (?date=YYYY-MM-DD); the server's UTC

@@ -15,6 +15,8 @@ const mockPrisma: any = new Proxy({}, {
 jest.mock('@prisma/client', () => ({
   PrismaClient: jest.fn(() => mockPrisma),
 }));
+// Plan days by the calendar have their own tests (planDayByCalendar.test.ts).
+jest.mock('../src/services/planDayCatchUp.js', () => ({ catchUpDietPlanDay: jest.fn(async () => undefined) }));
 
 const { cheatDayEligibility } = require('../src/services/cheatDayEligibility') as typeof import('../src/services/cheatDayEligibility');
 const { ageOn, getUserQuestionnaire, updateDateOfBirth } = require('../src/controllers/questionnaireController') as typeof import('../src/controllers/questionnaireController');

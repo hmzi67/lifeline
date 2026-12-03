@@ -1,6 +1,7 @@
 import { prisma } from '../config/database.js';
 import { userSafeTarget } from '../utils/portionScale.js';
 import { openPlanDay } from '../utils/planDays.js';
+import { catchUpDietPlanDay } from './planDayCatchUp.js';
 import { isValidTimeZone, localDateAndHour } from './missedActivityReminders.js';
 
 /** Days in a row the diet plan must be followed to earn a cheat day, and the most often there is one. */
@@ -124,6 +125,7 @@ export const cheatDayState = ({ today, planStartedOn, followedDays, cheatDays, c
  * was eaten so far today.
  */
 export const cheatDayEligibility = async (userId: string, today: string): Promise<CheatDayEligibility> => {
+  await catchUpDietPlanDay(userId, today);
   const plan = await prisma.userActiveDietPlan.findFirst({
     where: { userId, endedAt: null },
     orderBy: { startedAt: 'desc' },
