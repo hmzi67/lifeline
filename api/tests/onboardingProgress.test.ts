@@ -17,6 +17,11 @@ jest.mock('@prisma/client', () => ({
   PrismaClient: jest.fn(() => mockPrisma),
 }));
 
+const mockIssueEventCertificate = jest.fn();
+jest.mock('../src/services/eventCertificates', () => ({
+  issueEventCertificate: (...args: unknown[]) => mockIssueEventCertificate(...args),
+}));
+
 const {
   getOnboardingProgress,
   updateOnboardingProgress,
@@ -54,6 +59,7 @@ describe('backend onboarding progress', () => {
     mockPrisma.userLicense.findFirst.mockReset();
     mockPrisma.userLicense.findFirst.mockResolvedValue({ id: 'license-one' });
     mockPrisma.freeWeekClaim.findUnique.mockReset().mockResolvedValue(null);
+    mockIssueEventCertificate.mockReset().mockResolvedValue(null);
   });
 
   it('returns a default state without creating local or database state', async () => {
@@ -155,6 +161,42 @@ describe('backend onboarding progress', () => {
     }));
     expect(response.body.data.onboardingProgress.isComplete).toBe(true);
     expect(response.body.data.onboardingProgress.lastRoute).toBeNull();
+  });
+
+  it('returns the event certificate that finishing onboarding earned', async () => {
+    const certificate = { eventName: 'Lifeline Wellness Day', email: 'user@example.com', shareMessage: null };
+    mockIssueEventCertificate.mockResolvedValue(certificate);
+    mockPrisma.onboardingProgress.upsert.mockImplementation(async ({ create }: any) => create);
+    const response = createResponse();
+
+    await updateOnboardingProgress(authenticatedRequest({ isComplete: true }) as any, response as any);
+
+    expect(response.statusCode).toBe(200);
+    expect(mockIssueEventCertificate).toHaveBeenCalledWith('user-one');
+    expect(response.body.data.certificate).toEqual(certificate);
+  });
+
+  it('finishes onboarding even when the certificate could not be issued', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockIssueEventCertificate.mockRejectedValue(new Error('database unavailable'));
+    mockPrisma.onboardingProgress.upsert.mockImplementation(async ({ create }: any) => create);
+    const response = createResponse();
+
+    await updateOnboardingProgress(authenticatedRequest({ isComplete: true }) as any, response as any);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body.data.onboardingProgress.isComplete).toBe(true);
+    expect(response.body.data.certificate).toBeNull();
+  });
+
+  it('issues no certificate for a resume-route save', async () => {
+    mockPrisma.onboardingProgress.upsert.mockImplementation(async ({ create }: any) => create);
+    const response = createResponse();
+
+    await updateOnboardingProgress(authenticatedRequest({ lastRoute: '/(auth)/age' }) as any, response as any);
+
+    expect(mockIssueEventCertificate).not.toHaveBeenCalled();
+    expect(response.body.data.certificate).toBeNull();
   });
 
   it('rejects completion until the backend has confirmed an active license', async () => {

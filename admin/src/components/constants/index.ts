@@ -23,7 +23,8 @@ import {
     CheckCircle,
     CalendarDays,
     Bell,
-    Sparkles
+    Sparkles,
+    Award
 } from 'lucide-react';
 import type { NavigationItem, StatData, DashboardData } from '@/types';
 
@@ -46,6 +47,7 @@ export const navigationItems: NavigationItem[] = [
     { id: 'doctors', label: 'Doctors', icon: Stethoscope },
     { id: 'coupons', label: 'Coupon Codes', icon: Ticket },
     { id: 'referralCodes', label: 'Referral Codes', icon: Link2 },
+    { id: 'certificate-events', label: 'Event Certificates', icon: Award },
     { id: 'notifications', label: 'Notifications', icon: Bell },
 ];
 

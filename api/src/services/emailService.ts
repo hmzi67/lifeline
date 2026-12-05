@@ -3,8 +3,9 @@ import * as process from 'node:process';
 
 const isDevelopment = () => process.env.NODE_ENV !== 'production';
 
-// Create and configure the email transporter
-const createTransporter = () => {
+// Create and configure the email transporter. `quiet` skips the SMTP transcript (a PDF attachment
+// would fill the console with base64).
+const createTransporter = ({ quiet = false } = {}) => {
   const {
     EMAIL_HOST,
     EMAIL_PORT,
@@ -28,8 +29,8 @@ const createTransporter = () => {
       rejectUnauthorized: true,
     },
     // SMTP transcripts include message bodies (one-time codes): development only.
-    logger: isDevelopment(),
-    debug: isDevelopment(),
+    logger: isDevelopment() && !quiet,
+    debug: isDevelopment() && !quiet,
   });
 };
 
@@ -201,4 +202,62 @@ export const sendEmailVerificationEmail = async (
     console.log(`\n\n     ➡️ EMAIL VERIFICATION CODE: ${verificationUrl} ⬅️     \n\n`);
     // don't throw an error locally so the flow can continue
   }
+};
+/**
+ * The certificate of participation for a campus sign-up event, as a PDF attachment. Unlike the
+ * code emails above it always throws when sending fails (also locally), so the certificate's
+ * status says whether it really went out.
+ */
+export const sendEventCertificateEmail = async (
+  email: string,
+  name: string,
+  eventName: string,
+  pdf: Buffer,
+): Promise<void> => {
+  const transporter = createTransporter({ quiet: true });
+  const fromName = process.env.EMAIL_FROM_NAME || 'Lifeline';
+  const fromEmail = process.env.EMAIL_FROM_EMAIL || 'no-reply@yourapp.com';
+  const safeName = escapeHtml(name);
+  const safeEvent = escapeHtml(eventName);
+
+  await transporter.sendMail({
+    from: { name: fromName, address: fromEmail },
+    to: email,
+    subject: `Your Lifeline certificate: ${eventName}`,
+    html: `
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Your certificate of participation</title>
+      </head>
+      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #2C374D; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="background: #3EC6C9; padding: 28px; text-align: center; border-radius: 10px 10px 0 0;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 26px;">Certificate of Participation</h1>
+        </div>
+        <div style="background: #ffffff; padding: 28px; border-radius: 0 0 10px 10px; border: 1px solid #E3E8EC;">
+          <p style="font-size: 18px; margin-top: 0;">Hi ${safeName},</p>
+          <p>Thank you for joining us at <strong>${safeEvent}</strong> and for starting your health journey with Lifeline.</p>
+          <p>Your certificate of participation is attached to this email as a PDF. Download it, save it, and share your moment with us!</p>
+          <p style="margin-top: 28px; color: #4A4F4E; font-size: 14px;">
+            Stay healthy,<br>
+            The Lifeline Team
+          </p>
+        </div>
+      </body>
+      </html>
+    `,
+    text: [
+      `Hi ${name},`,
+      '',
+      `Thank you for joining us at ${eventName} and for starting your health journey with Lifeline.`,
+      '',
+      'Your certificate of participation is attached to this email as a PDF. Download it, save it, and share your moment with us!',
+      '',
+      'Stay healthy,',
+      'The Lifeline Team',
+    ].join('\n'),
+    attachments: [{ filename: 'Lifeline-Certificate.pdf', content: pdf, contentType: 'application/pdf' }],
+  });
 };

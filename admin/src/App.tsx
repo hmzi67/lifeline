@@ -27,6 +27,7 @@ const PricingPlanComponent = lazy(() => import('@/components/pages/PricingPlanCo
 const CouponComponent = lazy(() => import('@/components/pages/CouponComponent'));
 const ReferralComponent = lazy(() => import('@/components/pages/ReferralComponent'));
 const DoctorComponent = lazy(() => import('@/components/pages/DoctorComponent'));
+const CertificateEventComponent = lazy(() => import('@/components/pages/CertificateEventComponent'));
 
 const SectionFallback = () => (
     <div className="flex items-center justify-center h-64">
@@ -87,6 +88,8 @@ const AdminLayout: React.FC = () => {
                 return <AnnouncementComponent />;
             case 'referralCodes':
                 return <ReferralComponent />;
+            case 'certificate-events':
+                return <CertificateEventComponent />;
             default:
                 return <DashboardComponent />;
         }

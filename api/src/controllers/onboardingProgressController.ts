@@ -3,6 +3,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { findActiveLicense, findFreeWeek } from '../services/subscriptionAccessService.js';
+import { issueEventCertificate, IssuedCertificate } from '../services/eventCertificates.js';
 
 const resumableRoutes = [
   '/(auth)/Gender',
@@ -189,8 +190,19 @@ export const updateOnboardingProgress = async (
     },
   });
 
+  // Finishing onboarding at a campus event earns a certificate by email; the app shows a pop-up
+  // when `certificate` is set. Never fails onboarding.
+  let certificate: IssuedCertificate | null = null;
+  if (patch.isComplete === true) {
+    try {
+      certificate = await issueEventCertificate(userId);
+    } catch (error) {
+      console.error('Event certificate could not be issued:', error);
+    }
+  }
+
   return res.status(200).json({
     success: true,
-    data: { onboardingProgress: toResponse(progress) },
+    data: { onboardingProgress: toResponse(progress), certificate },
   });
 };

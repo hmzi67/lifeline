@@ -186,6 +186,8 @@ describe('Google mobile authentication', () => {
       data: {
         username: 'newuser',
         email: 'new.user@example.com',
+        // Google's name, printed on event certificates.
+        displayName: 'New User',
         profileImage: 'https://images.example.test/avatar.png',
         googleId: 'google-subject',
         isEmailVerified: true,

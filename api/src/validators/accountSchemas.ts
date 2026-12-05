@@ -21,6 +21,7 @@ export const appleMobileBody = z.object({
   identityToken: token,
   authorizationCode: text(2048),
   firstName: text(100),
+  lastName: text(100),
   nonce: text(512),
 });
 

@@ -103,6 +103,7 @@ model User {
   weightLogs                WeightLog[]
   meditationLogs            UserMeditationLog[]
   aiGenerationBatches       AiGenerationBatch[]
+  eventCertificates         EventCertificate[]
 
   @@index([referredByCodeId])
   @@map("users")
@@ -1355,4 +1356,47 @@ model NutritionCache {
   fetchedAt DateTime @default(now()) @map("fetched_at")
 
   @@map("nutrition_cache")
+}
+
+/// A campus sign-up event (admin-managed). People who create their account inside [startsAt, endsAt]
+/// and finish onboarding by endsAt + graceMinutes get a certificate of participation by email.
+model CertificateEvent {
+  id           String             @id @default(uuid())
+  name         String             @db.VarChar(150)
+  venue        String             @db.VarChar(200)
+  startsAt     DateTime           @map("starts_at")
+  endsAt       DateTime           @map("ends_at")
+  graceMinutes Int                @default(120) @map("grace_minutes")
+  isActive     Boolean            @default(false) @map("is_active")
+  shareMessage String?            @map("share_message") @db.VarChar(280)
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+  certificates EventCertificate[]
+
+  @@index([isActive, startsAt])
+  @@map("certificate_events")
+}
+
+/// One certificate per user per event; the row is also the "sent once" record.
+model EventCertificate {
+  id        String           @id @default(uuid())
+  /// Printed on the certificate as LL-<year>-<number>.
+  number    Int              @default(autoincrement())
+  eventId   String           @map("event_id")
+  userId    String           @map("user_id")
+  /// The name as printed and the address it went to.
+  name      String           @db.VarChar(150)
+  email     String           @db.VarChar(255)
+  /// pending | sent | failed
+  status    String           @default("pending") @db.VarChar(20)
+  attempts  Int              @default(0)
+  lastError String?          @map("last_error") @db.Text
+  sentAt    DateTime?        @map("sent_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+  event     CertificateEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+  @@map("event_certificates")
 }

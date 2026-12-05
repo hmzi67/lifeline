@@ -1388,6 +1388,8 @@ export const googleMobileAuth = async (req: Request, res: Response) => {
         data: {
           username,
           email,
+          // Printed on event certificates.
+          displayName: typeof name === 'string' && name.trim() ? name.trim().slice(0, 100) : null,
           profileImage: picture || null,
           googleId,
           isEmailVerified: true, // Google emails are verified
@@ -1472,6 +1474,7 @@ const findOrCreateAppleUser = async (
   appleUserId: string,
   email: string | undefined,
   firstName: unknown,
+  lastName?: unknown,
 ) => {
   // The provider subject is authoritative. Only fall back to a verified
   // Apple email when this identity has not been linked before.
@@ -1518,10 +1521,19 @@ const findOrCreateAppleUser = async (
     counter++;
   }
 
+  // Apple sends the name only on the first sign-in, which is when the account is created; it is
+  // printed on event certificates.
+  const fullName = [firstName, lastName]
+    .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+    .map((part) => part.trim())
+    .join(' ')
+    .slice(0, 100);
+
   return prisma.user.create({
     data: {
       username,
       email: userEmail,
+      displayName: fullName || null,
       subject: appleUserId,
       isEmailVerified: true, // Apple emails are verified
       status: 'active',
@@ -1659,15 +1671,18 @@ export const appleAuthCallback = async (req: Request, res: Response) => {
 
     // Apple sends the user's name only on the first authorization, as JSON.
     let firstName: unknown;
+    let lastName: unknown;
     if (typeof userJson === 'string') {
       try {
-        firstName = JSON.parse(userJson)?.name?.firstName;
+        const name = JSON.parse(userJson)?.name;
+        firstName = name?.firstName;
+        lastName = name?.lastName;
       } catch {
         firstName = undefined;
       }
     }
 
-    const user = await findOrCreateAppleUser(payload.sub, payload.email, firstName);
+    const user = await findOrCreateAppleUser(payload.sub, payload.email, firstName, lastName);
     if (typeof appleCode === 'string' && appleCode) {
       await storeAppleRefreshToken(user.id, appleCode, payload.aud);
     }
@@ -1706,7 +1721,7 @@ const storeAppleRefreshToken = async (userId: string, code: string, audience: st
 
 export const appleMobileAuth = async (req: Request, res: Response) => {
   try {
-    const { identityToken, firstName, authorizationCode, nonce } = req.body;
+    const { identityToken, firstName, lastName, authorizationCode, nonce } = req.body;
 
     if (!identityToken) {
       return res.status(400).json({
@@ -1758,7 +1773,7 @@ export const appleMobileAuth = async (req: Request, res: Response) => {
 
     let user;
     try {
-      user = await findOrCreateAppleUser(payload.sub, payload.email, firstName);
+      user = await findOrCreateAppleUser(payload.sub, payload.email, firstName, lastName);
     } catch (error) {
       if (error instanceof AppleAccountConflictError) {
         return res.status(409).json({ success: false, message: error.message });

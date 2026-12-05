@@ -36,6 +36,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --chown=node:node prisma ./prisma
 RUN npx prisma generate
 COPY --chown=node:node certs ./certs
+# Fonts and logo for event certificates (services/certificatePdf.ts).
+COPY --chown=node:node assets ./assets
 COPY --chown=node:node --from=build /app/dist ./dist
 
 # uploads/ and logs/ are bind mounts on the server; they must exist for the node user.

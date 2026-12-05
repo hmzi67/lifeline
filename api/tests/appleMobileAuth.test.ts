@@ -142,6 +142,8 @@ describe('Apple mobile authentication', () => {
     expect(mockPrisma.user.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         email: 'apple.user@example.com',
+        // Apple's given and family name, printed on event certificates.
+        displayName: 'Apple User',
         subject: 'apple-subject',
         isEmailVerified: true,
       }),
