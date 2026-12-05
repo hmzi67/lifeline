@@ -49,7 +49,7 @@ const OWN_SCHEMA = [
   'login', 'signup', 'submitChallenge', 'recordChallengeApplePurchase', 'createChallenge', 'updateChallenge',
   'setChallengeContent', 'startChallengeCheckout', 'confirmChallengeCheckout', 'reviewChallenge', 'reviewJoinRequest',
   'reportChallenge', 'resolveChallengeReports', 'addExerciseToChallenge', 'addMultipleExercisesToChallenge',
-  'validateCoupon', 'createCoupon', 'updateCoupon', 'validateReferralCode', 'createReferralCode',
+  'validateCoupon', 'createCoupon', 'updateCoupon', 'validateReferralCode', 'applyReferralCode', 'createReferralCode',
   'updateReferralCode', 'createPricingPlan', 'updatePricingPlan', 'createSubscriptionPayment',
   'updateSubscriptionPayment', 'createSubscription', 'confirmSubscriptionPayment', 'createOrUpdateQuestionnaire',
   'updateOnboardingProgress', 'createFoodLog', 'createMeditationLog', 'recordIntake', 'saveDietPlanSchedule',

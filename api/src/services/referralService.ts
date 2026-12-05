@@ -2,7 +2,8 @@ import { Prisma, PrismaClient } from '@prisma/client';
 
 /**
  * Referral codes (admin "Referral Codes", given to doctors):
- * - entered at email sign-up; the user is linked to the code and the code's use count goes up;
+ * - entered on the app's card checkout (POST /referral-codes/apply; older app builds sent it at
+ *   email sign-up); the user is linked to one code and the code's use count goes up;
  * - the user's first successful card payment gets the code's discount, once;
  * - a coupon is never stacked on top: the bigger of the two discounts is used (a tie uses the
  *   referral, so the coupon stays available for a later payment).
@@ -28,10 +29,10 @@ export const normalizeReferralCode = (code: unknown): string | undefined => {
   return trimmed ? trimmed : undefined;
 };
 
-/** The code a new sign-up may use; throws ReferralError with a message for the user otherwise. */
+/** The code a user may use; throws ReferralError with a message for the user otherwise. */
 export const findSignupReferral = async (db: Db, code: string) => {
   const referral = await db.referralCode.findUnique({ where: { code: code.trim().toUpperCase() } });
-  if (!referral) throw new ReferralError('This referral code is not valid. Check it or leave the field empty.');
+  if (!referral) throw new ReferralError('This referral code is not valid. Check it and try again.');
   if (!referral.isActive) throw new ReferralError('This referral code is no longer active.');
   if (referral.expiresAt && new Date() > referral.expiresAt) throw new ReferralError('This referral code has expired.');
   if (referral.currentUses >= referral.maxUses) throw new ReferralError('This referral code has reached its limit.');
@@ -69,6 +70,35 @@ export const recordSignupReferral = async (db: PrismaClient, userId: string, ref
     return true;
   });
 
+/** True once the user has a completed, trialing or refunded card payment. */
+export const hasPaidBefore = async (db: Db, userId: string) =>
+  Boolean(await db.subscriptionPayment.findFirst({
+    where: { userId, status: { in: PAID_STATUSES } },
+    select: { id: true },
+  }));
+
+/**
+ * Adds a referral code to a signed-in user who has none yet and has not paid before, the same
+ * way sign-up records one. Throws ReferralError (400 or 409) with a message for the user otherwise.
+ */
+export const applyReferralForUser = async (db: PrismaClient, userId: string, rawCode: string) => {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { id: true, referredByCodeId: true } });
+  if (!user) throw new ReferralError('Account not found.', 404);
+  if (user.referredByCodeId) throw new ReferralError('You already used a referral code.', 409);
+  if (await hasPaidBefore(db, userId)) throw new ReferralError('Referral codes are for your first payment only.');
+
+  const referral = await findSignupReferral(db, rawCode);
+  if (referral.referrerId === userId) throw new ReferralError('You cannot use your own referral code.');
+
+  if (!(await recordSignupReferral(db, userId, referral.id))) {
+    // Lost a race: another request linked a code first, or the code just filled up.
+    const now = await db.user.findUnique({ where: { id: userId }, select: { referredByCodeId: true } });
+    if (now?.referredByCodeId) throw new ReferralError('You already used a referral code.', 409);
+    throw new ReferralError('This referral code has reached its limit.');
+  }
+  return { code: referral.code, discountPercent: referral.discountPercent };
+};
+
 export type PendingReferral = { code: string; discountPercent: number };
 
 /**
@@ -89,11 +119,7 @@ export const findPendingReferral = async (db: Db, userId: string): Promise<Pendi
   });
   if (usage?.paymentId) return null;
 
-  const paidBefore = await db.subscriptionPayment.findFirst({
-    where: { userId, status: { in: PAID_STATUSES } },
-    select: { id: true },
-  });
-  if (paidBefore) return null;
+  if (await hasPaidBefore(db, userId)) return null;
 
   return { code: referral.code, discountPercent: referral.discountPercent };
 };

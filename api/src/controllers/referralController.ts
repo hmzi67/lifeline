@@ -3,7 +3,12 @@ import { prisma } from '../config/database.js';
 import { z } from 'zod';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { partialWithoutDefaults } from '../utils/partialWithoutDefaults.js';
-import { findPendingReferral } from '../services/referralService.js';
+import {
+  applyReferralForUser,
+  findPendingReferral,
+  normalizeReferralCode,
+  ReferralError,
+} from '../services/referralService.js';
 
 // ─── Validation Schemas ────────────────────────────────────────────────────────
 
@@ -285,12 +290,47 @@ export const getMyReferralDiscount = async (req: Request, res: Response) => {
     const pending = await findPendingReferral(prisma, userId);
     return res.status(200).json({
       success: true,
-      data: pending ? { discountPercent: pending.discountPercent } : null,
+      data: pending ? { code: pending.code, discountPercent: pending.discountPercent } : null,
       message: pending ? 'Referral discount available' : 'No referral discount',
     });
   } catch (error: any) {
     console.error('getMyReferralDiscount error:', error);
     return res.status(500).json({ success: false, message: 'Failed to load referral discount' });
+  }
+};
+
+// ─── User: Apply a Referral Code (card checkout) ──────────────────────────────
+
+/**
+ * Links the signed-in user to a referral code before their first card payment, the same way
+ * sign-up does (one code per user; the code's use count goes up). The discount is taken when
+ * they pay (paymentController).
+ */
+export const applyReferralCode = async (req: Request, res: Response) => {
+  try {
+    const userId = (req as AuthenticatedRequest).user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Authentication required' });
+    }
+
+    const parsed = validateReferralSchema.safeParse(req.body);
+    const code = parsed.success ? normalizeReferralCode(parsed.data.code) : undefined;
+    if (!code) {
+      return res.status(400).json({ success: false, message: 'Enter a referral code.' });
+    }
+
+    const applied = await applyReferralForUser(prisma, userId, code);
+    return res.status(200).json({
+      success: true,
+      data: applied,
+      message: `Referral code applied: ${applied.discountPercent}% off your first payment.`,
+    });
+  } catch (error: any) {
+    if (error instanceof ReferralError) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    console.error('applyReferralCode error:', error);
+    return res.status(500).json({ success: false, message: 'Failed to apply referral code' });
   }
 };
 

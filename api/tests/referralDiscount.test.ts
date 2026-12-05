@@ -1,6 +1,6 @@
 export {};
 
-// Referral codes: checked at email sign-up, and 10% (the code's discount) off the user's first
+// Referral codes: applied on the app's card checkout (older builds: at email sign-up), and 10% (the code's discount) off the user's first
 // card payment only. A coupon is never stacked on top of it: the bigger discount is used.
 
 let users: any[] = [];
@@ -135,7 +135,7 @@ process.env.STRIPE_SECRET_KEY = 'sk_test_referral';
 const { signup } = require('../src/controllers/authController') as typeof import('../src/controllers/authController');
 const { createSubscription, confirmSubscriptionPayment } =
   require('../src/controllers/paymentController') as typeof import('../src/controllers/paymentController');
-const { getMyReferralDiscount } =
+const { getMyReferralDiscount, applyReferralCode } =
   require('../src/controllers/referralController') as typeof import('../src/controllers/referralController');
 
 const call = async (handler: any, body: any, userId?: string) => {
@@ -211,7 +211,7 @@ describe('referral code at email sign-up', () => {
 describe('referral discount on card payments', () => {
   it('takes 10% off the first payment only, once', async () => {
     referredUser();
-    expect((await call(getMyReferralDiscount, {}, 'u1')).body.data).toEqual({ discountPercent: 10 });
+    expect((await call(getMyReferralDiscount, {}, 'u1')).body.data).toEqual({ code: 'DRSMITH', discountPercent: 10 });
 
     const first = await buy();
     expect(mockStripe.paymentIntents.create.mock.calls[0][0].amount).toBe(5400);
@@ -262,5 +262,85 @@ describe('referral discount on card payments', () => {
     await payAndConfirm(res);
     expect(couponUsages).toHaveLength(0);
     expect(referralUsages[0].paymentId).toBe('pay1');
+  });
+});
+
+describe('referral code on card checkout (POST /referral-codes/apply)', () => {
+  /** A signed-in user with no referral yet who has not paid. */
+  const newUser = () => users.push({ id: 'u1', email: 'u1@example.test', trialUsedAt: null, referredByCodeId: null });
+  const apply = (code: unknown) => call(applyReferralCode, { code }, 'u1');
+
+  it('records a valid code (any case) like sign-up did, and the first payment gets it', async () => {
+    newUser();
+    const res = await apply(' drsmith ');
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toEqual({ code: 'DRSMITH', discountPercent: 10 });
+    expect(users[0].referredByCodeId).toBe('ref-1');
+    expect(referralCodes[0].currentUses).toBe(1);
+    expect(referralUsages).toEqual([{ referralCodeId: 'ref-1', userId: 'u1', paymentId: null }]);
+    expect((await call(getMyReferralDiscount, {}, 'u1')).body.data).toEqual({ code: 'DRSMITH', discountPercent: 10 });
+
+    await buy();
+    expect(mockStripe.paymentIntents.create.mock.calls[0][0].amount).toBe(5400);
+  });
+
+  it.each([
+    ['unknown', {}, 'NOPE', /referral code is not valid/],
+    ['inactive', { isActive: false }, 'DRSMITH', /no longer active/],
+    ['expired', { expiresAt: new Date(Date.now() - 1000) }, 'DRSMITH', /expired/],
+    ['used-up', { currentUses: 5 }, 'DRSMITH', /reached its limit/],
+  ])('refuses an %s code and records nothing', async (_name, change, code, message) => {
+    newUser();
+    Object.assign(referralCodes[0], change);
+    const res = await apply(code);
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(message);
+    expect(users[0].referredByCodeId).toBeNull();
+    expect(referralUsages).toHaveLength(0);
+  });
+
+  it('asks for a code when the field is empty', async () => {
+    newUser();
+    const res = await apply('  ');
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/enter a referral code/i);
+  });
+
+  it('refuses a second code: one referral per user', async () => {
+    referredUser();
+    referralCodes.push({ ...DOCTOR_CODE, id: 'ref-2', code: 'DRJONES' });
+    const res = await apply('DRJONES');
+    expect(res.statusCode).toBe(409);
+    expect(res.body.message).toMatch(/already used a referral code/);
+    expect(users[0].referredByCodeId).toBe('ref-1');
+    expect(referralCodes[1].currentUses).toBe(0);
+  });
+
+  it.each(['COMPLETED', 'TRIALING', 'REFUNDED'])('refuses after a %s payment: first payment only', async (status) => {
+    newUser();
+    payments.push({ id: 'old', userId: 'u1', status });
+    const res = await apply('DRSMITH');
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/first payment/);
+    expect(users[0].referredByCodeId).toBeNull();
+    expect(referralCodes[0].currentUses).toBe(0);
+  });
+
+  it('allows a code when earlier payments only failed or were left pending', async () => {
+    newUser();
+    payments.push({ id: 'old', userId: 'u1', status: 'FAILED' }, { id: 'old2', userId: 'u1', status: 'PENDING' });
+    expect((await apply('DRSMITH')).statusCode).toBe(200);
+  });
+
+  it("refuses the doctor's own code", async () => {
+    newUser();
+    referralCodes[0].referrerId = 'u1';
+    const res = await apply('DRSMITH');
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/your own referral code/);
+  });
+
+  it('needs a signed-in user', async () => {
+    expect((await call(applyReferralCode, { code: 'DRSMITH' })).statusCode).toBe(401);
   });
 });
