@@ -25,7 +25,7 @@ export type NutritionStore = {
   set: (key: string, food: Per100g | null) => Promise<void>;
 };
 let store: NutritionStore | null = null;
-export const useNutritionStore = (next: NutritionStore | null) => {
+export const setNutritionStore = (next: NutritionStore | null) => {
   store = next;
 };
 

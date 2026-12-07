@@ -1,4 +1,4 @@
-import { useNutritionStore } from './services/aiGenerator/usda.js';
+import { setNutritionStore } from './services/aiGenerator/usda.js';
 import { databaseNutritionStore } from './services/aiGenerator/nutritionCache.js';
 import './config/logging.js';
 import app from './app.js';
@@ -62,7 +62,7 @@ const startServer = async () => {
     // AI plan generator jobs, run by the OpenAI agent. Without a key, batches stay queued.
     if (isOpenAiConfigured()) setJobHandler(runPlanJob);
     // USDA answers are kept in the database, so restarts don't look every ingredient up again.
-    useNutritionStore(databaseNutritionStore);
+    setNutritionStore(databaseNutritionStore);
     const aiGenerationTimer = setInterval(() => void runAiGenerationTick(), LIMITS.workerTickMs);
     aiGenerationTimer.unref();
   } catch (error) {

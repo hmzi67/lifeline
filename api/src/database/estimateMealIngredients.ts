@@ -23,7 +23,7 @@ import '../config/index.js';
 import { prisma } from '../config/database.js';
 import { mealAllergens, planAllergens } from '../utils/allergens.js';
 import { aiSettings, chat, isOpenAiConfigured } from '../services/aiGenerator/openai.js';
-import { nutritionFor, useNutritionStore } from '../services/aiGenerator/usda.js';
+import { nutritionFor, setNutritionStore } from '../services/aiGenerator/usda.js';
 import { databaseNutritionStore } from '../services/aiGenerator/nutritionCache.js';
 import { dishKey } from './estimateMissingMacros.js';
 
@@ -208,7 +208,7 @@ const main = async () => {
   const planFilter = planIndex > 0 ? process.argv[planIndex + 1] : undefined;
   if (!isOpenAiConfigured()) throw new Error('OPENAI_API_KEY is not set.');
   // USDA lookups kept in the database, as the server does, so foods already looked up cost nothing.
-  useNutritionStore(databaseNutritionStore);
+  setNutritionStore(databaseNutritionStore);
 
   const meals = await prisma.dietPlanMeal.findMany({
     where: {
