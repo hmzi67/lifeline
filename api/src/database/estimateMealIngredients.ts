@@ -1,0 +1,267 @@
+/**
+ * Fills in an ingredient list (name + grams) and numbered cooking steps for plan meals that have
+ * no ingredient list: the hand-made plans ("30 Day ..." and "Weight Loss Plan - ...") only say
+ * "1 bowl" and one sentence, so the app's "Ingredients Quantity" showed just the portion and
+ * "How to Cook?" a single line. (AI-made plans already get both from the plan generator.)
+ *
+ * The model lists each dish's ingredients for one serving of a reference meal (calories and
+ * macros as saved) and the steps to make it; every meal of that dish then gets those grams scaled
+ * to its own calories. The steps name no amounts, so they fit every portion. The recipe becomes
+ * "Ingredients:\n- name: N g ...\n\nInstructions:\n1. ...\n2. ..." (what the app reads and what
+ * portion scaling multiplies), and `ingredients`/`allergens` are filled in too. A dish whose steps
+ * came back unusable keeps its old sentence as the instructions. Calories and macros are left as
+ * they are. Dishes repeated on several days or plans are asked once.
+ *
+ *   npx tsx src/database/estimateMealIngredients.ts            # dry run: prints the estimates
+ *   npx tsx src/database/estimateMealIngredients.ts --apply    # writes them
+ *   ... --plan "30 Day Lean"                                    # only plans whose name contains this
+ *   (in the production image: node dist/database/estimateMealIngredients.js [--apply])
+ */
+import '../config/index.js';
+import { prisma } from '../config/database.js';
+import { mealAllergens, planAllergens } from '../utils/allergens.js';
+import { aiSettings, chat, isOpenAiConfigured } from '../services/aiGenerator/openai.js';
+import { dishKey } from './estimateMissingMacros.js';
+
+export type Ingredient = { name: string; grams: number };
+
+const MAX_INGREDIENTS = 10;
+
+/** Same rounding as portion scaling: 5 g steps from 20 g up, whole grams below. */
+const roundGrams = (grams: number) => (grams >= 20 ? Math.round(grams / 5) * 5 : Math.max(1, Math.round(grams)));
+
+/** A usable list from the model's reply: 1-10 named items of 1-1000 g each; null otherwise. */
+export const cleanIngredients = (raw: unknown): Ingredient[] | null => {
+  if (!Array.isArray(raw)) return null;
+  const items = raw.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const { name, grams } = item as Record<string, unknown>;
+    const label = typeof name === 'string' ? name.replace(/[:\n\r]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase() : '';
+    const amount = Number(grams);
+    if (!label || label.length > 60 || !Number.isFinite(amount) || amount < 1 || amount > 1000) return [];
+    return [{ name: label, grams: roundGrams(amount) }];
+  });
+  return items.length ? items.slice(0, MAX_INGREDIENTS) : null;
+};
+
+const MIN_STEPS = 2;
+const MAX_STEPS = 8;
+
+/**
+ * Usable steps from the model's reply: 2-8 sentences, with numbering and line breaks taken out;
+ * null otherwise (the meal then keeps its old sentence).
+ */
+export const cleanSteps = (raw: unknown): string[] | null => {
+  if (!Array.isArray(raw)) return null;
+  const steps = raw.flatMap((step) => {
+    if (typeof step !== 'string') return [];
+    const text = step
+      .replace(/[\r\n]+/g, ' ')
+      // "1.", "2)", "Step 3:" (not a number that starts the sentence, like "10 minutes before ...").
+      .replace(/^\s*(?:step\s*\d+\s*[.):-]?|\d+\s*[.):])\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (text.length < 3 || text.length > 240) return [];
+    return [/[.!?]$/.test(text) ? text : `${text}.`];
+  });
+  return steps.length >= MIN_STEPS ? steps.slice(0, MAX_STEPS) : null;
+};
+
+/** The list for a meal `factor` times the reference serving. */
+export const scaleIngredients = (items: Ingredient[], factor: number): Ingredient[] =>
+  items.map((item) => ({ name: item.name, grams: roundGrams(item.grams * factor) }));
+
+/**
+ * The recipe text: the ingredient block, then the numbered steps, or the old instructions when
+ * there are no steps.
+ */
+export const recipeWithIngredients = (
+  items: Ingredient[],
+  recipe: string | null | undefined,
+  steps?: string[] | null,
+): string => {
+  const instructions = steps?.length
+    ? steps.map((step, index) => `${index + 1}. ${step}`).join('\n')
+    : (recipe ?? '').replace(/\r\n/g, '\n').replace(/^Instructions:\n/, '').trim();
+  const block = `Ingredients:\n${items.map((item) => `- ${item.name}: ${item.grams} g`).join('\n')}`;
+  return instructions ? `${block}\n\nInstructions:\n${instructions}` : block;
+};
+
+export type Dish = {
+  key: string;
+  name: string;
+  mealType: string;
+  plan: string;
+  portion: string;
+  notes: string;
+  calories: number;
+  protein: number | null;
+  carbs: number | null;
+  fats: number | null;
+};
+
+// With its steps each dish's reply is about 250 tokens; 12 a call stays well under the output limit.
+const BATCH = 12;
+
+export type DishCard = { ingredients: Ingredient[]; steps: string[] | null };
+
+export const estimateBatch = async (dishes: Dish[]): Promise<{ lists: Map<string, DishCard>; costUsd: number }> => {
+  const list = dishes.map((dish, index) => ({
+    id: index,
+    dish: dish.name.replace(/^Day \d+\s+/i, ''),
+    meal: dish.mealType,
+    plan: dish.plan,
+    portion: dish.portion,
+    notes: dish.notes.slice(0, 200),
+    kcal: dish.calories,
+    protein_g: dish.protein,
+    carbs_g: dish.carbs,
+    fat_g: dish.fats,
+  }));
+  const result = await chat(
+    {
+      model: aiSettings().agentModel,
+      json: true,
+      maxOutputTokens: 8000,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a dietitian writing recipe cards. For each dish, list the ingredients of ONE serving with the weight of each in grams, ' +
+            'so that the serving matches the given kcal and macros (within about 10%) and fits the dish name, the meal, the plan, the portion and the notes. ' +
+            'Use 2-8 everyday ingredients, weighed as they are eaten (cooked rice, cooked chicken; oil and dressings included). ' +
+            'Name each ingredient in plain lowercase words, most specific first, e.g. "greek yogurt, plain, low fat", "almonds", "olive oil". ' +
+            'Then write the steps to make it at home: 3-6 short steps in order, one sentence each, from preparing the ingredients to serving, ' +
+            'with heat, cooking times and how to tell it is done where they matter (e.g. "Bake at 200°C for 18-20 minutes, until the salmon flakes easily."). ' +
+            'Use every listed ingredient and nothing that is not listed (salt, pepper and water may be added). ' +
+            'Do not put weights or amounts in the steps (the ingredient list has them and is resized for each user), and do not number them. ' +
+            'Follow the notes where they say how the dish is made. ' +
+            'Reply with JSON only: {"items":[{"id":0,"ingredients":[{"name":"greek yogurt, plain, low fat","grams":170}],' +
+            '"steps":["Spoon the yogurt into a bowl.","Top with the nuts and serve."]}]}, one item per dish, same ids.',
+        },
+        { role: 'user', content: JSON.stringify(list) },
+      ],
+    },
+    AbortSignal.timeout(180_000),
+  );
+  const lists = new Map<string, DishCard>();
+  try {
+    const items = (JSON.parse(result.message.content ?? '{}') as { items?: Array<Record<string, unknown>> }).items ?? [];
+    for (const item of items) {
+      const dish = dishes[Number(item.id)];
+      const ingredients = cleanIngredients(item.ingredients);
+      if (dish && ingredients) lists.set(dish.key, { ingredients, steps: cleanSteps(item.steps) });
+    }
+  } catch {
+    // An unreadable reply leaves this batch's dishes for the next run.
+  }
+  return { lists, costUsd: result.costUsd };
+};
+
+const main = async () => {
+  const apply = process.argv.includes('--apply');
+  const planIndex = process.argv.indexOf('--plan');
+  const planFilter = planIndex > 0 ? process.argv[planIndex + 1] : undefined;
+  if (!isOpenAiConfigured()) throw new Error('OPENAI_API_KEY is not set.');
+
+  const meals = await prisma.dietPlanMeal.findMany({
+    where: {
+      calories: { gt: 0 },
+      NOT: { recipe: { startsWith: 'Ingredients:' } },
+      ...(planFilter ? { day: { diet: { name: { contains: planFilter } } } } : {}),
+    },
+    select: {
+      id: true,
+      name: true,
+      calories: true,
+      protein: true,
+      carbs: true,
+      fats: true,
+      portionSize: true,
+      recipe: true,
+      mealType: { select: { name: true } },
+      day: { select: { diet: { select: { id: true, name: true } } } },
+    },
+  });
+  // The first meal of each dish is its reference serving.
+  const dishes = new Map<string, Dish>();
+  for (const meal of meals) {
+    const key = dishKey(meal.name, meal.mealType.name);
+    if (!dishes.has(key) && meal.calories) {
+      dishes.set(key, {
+        key,
+        name: meal.name,
+        mealType: meal.mealType.name,
+        plan: meal.day.diet.name ?? '',
+        portion: meal.portionSize ?? '',
+        notes: meal.recipe ?? '',
+        calories: meal.calories,
+        protein: meal.protein,
+        carbs: meal.carbs,
+        fats: meal.fats,
+      });
+    }
+  }
+  console.log(`${meals.length} meals without an ingredient list, ${dishes.size} different dishes.`);
+
+  const all = [...dishes.values()];
+  const lists = new Map<string, DishCard>();
+  let costUsd = 0;
+  for (let start = 0; start < all.length; start += BATCH) {
+    const batch = await estimateBatch(all.slice(start, start + BATCH));
+    batch.lists.forEach((items, key) => lists.set(key, items));
+    costUsd += batch.costUsd;
+    console.log(`  estimated ${Math.min(start + BATCH, all.length)}/${all.length} dishes`);
+  }
+
+  const updates = meals.flatMap((meal) => {
+    const key = dishKey(meal.name, meal.mealType.name);
+    const reference = dishes.get(key);
+    const card = lists.get(key);
+    if (!reference || !card || !meal.calories) return [];
+    const ingredients = scaleIngredients(card.ingredients, meal.calories / reference.calories);
+    const recipe = recipeWithIngredients(ingredients, meal.recipe, card.steps);
+    const { allergens } = mealAllergens({ name: meal.name, recipe, ingredients });
+    return [
+      { id: meal.id, planId: meal.day.diet.id, name: meal.name, kcal: meal.calories, ingredients, recipe, allergens, hasSteps: !!card.steps },
+    ];
+  });
+  // A few whole recipe cards to read before saving.
+  for (const row of updates.slice(0, 8)) {
+    console.log(`\n--- ${row.name} (${row.kcal} kcal)\n${row.recipe}`);
+  }
+  const withSteps = updates.filter((row) => row.hasSteps).length;
+  console.log(
+    `\n${updates.length} of ${meals.length} meals got a list, ${withSteps} with new steps ` +
+      `(the rest keep their old sentence); model cost about $${costUsd.toFixed(3)}.`,
+  );
+
+  if (!apply) {
+    console.log('Dry run: nothing written. Run again with --apply to save.');
+    return;
+  }
+  await prisma.$transaction(
+    updates.map((row) =>
+      prisma.dietPlanMeal.update({ where: { id: row.id }, data: { recipe: row.recipe, ingredients: row.ingredients, allergens: row.allergens } }),
+    ),
+  );
+  // Each changed plan's allergen summary, now that its meals' ingredients are known.
+  for (const planId of new Set(updates.map((row) => row.planId))) {
+    const planMeals = await prisma.dietPlanMeal.findMany({
+      where: { day: { dietId: planId } },
+      select: { name: true, recipe: true, ingredients: true },
+    });
+    await prisma.dietPlan.update({ where: { id: planId }, data: planAllergens(planMeals) });
+  }
+  console.log(`Saved ingredient lists for ${updates.length} meals.`);
+};
+
+// Run only when called as a script (the tests import the helpers).
+if (/estimateMealIngredients\.(ts|js)$/.test(process.argv[1]?.replace(/\\/g, '/') ?? '')) {
+  main()
+    .catch((error) => {
+      console.error(error instanceof Error ? error.message : error);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

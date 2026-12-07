@@ -30,11 +30,11 @@ export const scaleAmounts = (text: string, factor: number): string =>
 
 const hasAmounts = (text: string) => /\d\s*(g|ml|kg|l)\b/i.test(text);
 
-/** A portion like "1 large plate" can't be scaled in place, so it says how much of it to eat. */
+/** A portion like "1 large plate" can't be scaled in place, so it says how much of it to eat (to the nearest 5%). */
 export const scalePortionSize = (portion: string | null | undefined, factor: number): string | null | undefined => {
   if (!portion || factor === 1) return portion;
   if (hasAmounts(portion)) return scaleAmounts(portion, factor);
-  return `${portion} (${Math.round(factor * 100)}% portion)`;
+  return `about ${Math.round(factor * 20) * 5}% of ${portion}`;
 };
 
 export type ScalableMeal = {

@@ -31,7 +31,9 @@ describe('scaling the text', () => {
 
   it('scales a portion given in grams, and says how much of any other portion to eat', () => {
     expect(scalePortionSize('510 g', 0.75)).toBe('385 g');
-    expect(scalePortionSize('1 large plate', 0.75)).toBe('1 large plate (75% portion)');
+    expect(scalePortionSize('1 large plate', 0.75)).toBe('about 75% of 1 large plate');
+    expect(scalePortionSize('1 cup', 0.89)).toBe('about 90% of 1 cup');
+    expect(scalePortionSize('1 bowl', 1.32)).toBe('about 130% of 1 bowl');
     expect(scalePortionSize('1 large plate', 1)).toBe('1 large plate');
     expect(scalePortionSize(null, 0.75)).toBeNull();
   });
