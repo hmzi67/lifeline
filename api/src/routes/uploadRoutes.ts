@@ -1,7 +1,10 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
+import asyncHandler from '../middleware/asyncHandler.js';
 import authenticate from '../middleware/authenticate.js';
+import authorize from '../middleware/authorize.js';
+import { importDriveFile, listDriveFolder } from '../services/googleDriveImport.js';
 import {
   getMediaCategory,
   IMAGE_UPLOAD_MAX_BYTES,
@@ -73,5 +76,22 @@ router.post('/', authenticate, userUploadQuota, (req: Request, res: Response, _n
     });
   });
 });
+
+// Admin Bulk Upload from a Google Drive folder shared as "Anyone with the link": list the
+// folder, then copy files in one at a time (each answers like an upload above).
+router.post('/drive/list', authenticate, authorize(['admin']), asyncHandler(async (req: Request, res: Response) => {
+  const listing = await listDriveFolder(String(req.body?.url ?? ''));
+  res.json({ success: true, data: listing });
+}));
+
+router.post('/drive/import', authenticate, authorize(['admin']), asyncHandler(async (req: Request, res: Response) => {
+  const file = await importDriveFile(String(req.body?.id ?? ''), String(req.body?.name ?? ''));
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+  res.status(201).json({
+    success: true,
+    data: { ...file, url: `${baseUrl}${file.path}` },
+    message: 'File copied from Google Drive',
+  });
+}));
 
 export default router;

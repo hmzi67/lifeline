@@ -155,6 +155,10 @@ export const handleApiError = (error: any): string => {
     if (error.response?.data?.message) {
         return error.response.data.message;
     }
+    // The API's error handler answers { error: { message } }.
+    if (typeof error.response?.data?.error?.message === 'string') {
+        return error.response.data.error.message;
+    }
     if (error.message) {
         return error.message;
     }

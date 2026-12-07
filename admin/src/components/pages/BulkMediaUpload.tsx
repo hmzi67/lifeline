@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-    AlertCircle, ArrowLeft, CheckCircle, FolderOpen, Files, Image as ImageIcon, Loader2,
+    AlertCircle, ArrowLeft, CheckCircle, FolderOpen, Files, Image as ImageIcon, Link2, Loader2,
     Music, RotateCcw, Trash2, Upload, XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,8 +9,9 @@ import { handleApiError } from '@/services/crudService';
 import { MEDITATION_TYPES } from '@/lib/meditationTypes';
 import {
     BULK_KINDS, type BulkKind, type ExistingItem, type PickedFile, type PreviewRow,
-    groupFiles, matchGroups, meditationTypeFor, normalizeTitle,
+    driveThumbnailUrl, groupFiles, isDriveFile, matchGroups, meditationTypeFor, normalizeTitle,
 } from '@/lib/bulkMedia';
+import { listDriveLink } from '@/services/driveImport';
 import { type FileRun, loadExistingItems, runCounts, useBulkUploadStore } from '@/store/useBulkUploadStore';
 
 export { loadExistingItems };
@@ -100,6 +101,9 @@ export const ACCENTS: Record<BulkKind, { button: string; soft: string; head: str
 const FileProgress: React.FC<{ run?: FileRun; bar: string }> = ({ run, bar }) => {
     if (!run) return null;
     if (run.state === 'failed') return <p className="text-xs text-red-600 mt-1">Upload failed: {run.error}</p>;
+    if (run.state === 'uploading' && run.copying) {
+        return <p className="text-xs text-gray-500 mt-1 inline-flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Copying from Google Drive…</p>;
+    }
     if (run.state === 'done') {
         return <p className="text-xs text-green-700 mt-1 inline-flex items-center gap-1"><CheckCircle className="w-3 h-3" /> Uploaded</p>;
     }
@@ -135,6 +139,10 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
     const [skipped, setSkipped] = useState<Set<string>>(new Set());
     const [seconds, setSeconds] = useState<Record<string, number | null>>({});
     const [meditationType, setMeditationType] = useState('Guided');
+    const [driveUrl, setDriveUrl] = useState('');
+    const [driveLoading, setDriveLoading] = useState(false);
+    const [driveError, setDriveError] = useState('');
+    const [driveNote, setDriveNote] = useState('');
 
     // The upload of this kind, running or finished, comes from the store (also after the admin
     // went to another page and came back). Only one upload runs at a time.
@@ -169,7 +177,8 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
     useEffect(() => {
         let cancelled = false;
         for (const group of groups) {
-            if (!group.audio) continue;
+            // A Drive file's length is read once the API has copied it in.
+            if (!group.audio || isDriveFile(group.audio)) continue;
             const key = group.key;
             readDuration(group.audio).then(value => {
                 if (!cancelled) setSeconds(prev => ({ ...prev, [key]: value }));
@@ -182,11 +191,15 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
     const pictureRows = ownRun ? ownRun.rows : groups;
     const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
     useEffect(() => {
-        if (typeof URL.createObjectURL !== 'function') return;
-        const urls: Record<string, string> = {};
-        for (const group of pictureRows) if (group.image) urls[group.key] = URL.createObjectURL(group.image);
-        setThumbnails(urls);
-        return () => Object.values(urls).forEach(url => URL.revokeObjectURL(url));
+        const local: Record<string, string> = {};
+        const shown: Record<string, string> = {};
+        for (const group of pictureRows) {
+            if (!group.image) continue;
+            if (isDriveFile(group.image)) shown[group.key] = driveThumbnailUrl(group.image);
+            else if (typeof URL.createObjectURL === 'function') shown[group.key] = local[group.key] = URL.createObjectURL(group.image);
+        }
+        setThumbnails(shown);
+        return () => Object.values(local).forEach(url => URL.revokeObjectURL(url));
     }, [pictureRows]);
 
     const rows = useMemo(
@@ -250,6 +263,8 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
         && selected.some(r => r.status.state === 'create' && !meditationTypeFor(r, ''));
 
     const takePick = (files: PickedFile[]) => {
+        setDriveError('');
+        setDriveNote('');
         setPicked(files);
         setTitles({});
         setSkipped(new Set());
@@ -270,6 +285,23 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
             takePick(await pickedFromDrop(event.dataTransfer));
         } finally {
             setReading(false);
+        }
+    };
+
+    const loadDrive = async (event: React.FormEvent) => {
+        event.preventDefault();
+        if (!driveUrl.trim() || driveLoading) return;
+        setDriveLoading(true);
+        setDriveError('');
+        try {
+            const listing = await listDriveLink(driveUrl.trim());
+            takePick(listing.files);
+            setDriveNote(`${listing.files.length} file${listing.files.length === 1 ? '' : 's'} found in "${listing.name}" on Google Drive.`
+                + (listing.truncated ? ' The folder is very large, so some files were left out: share smaller folders.' : ''));
+        } catch (error) {
+            setDriveError(handleApiError(error));
+        } finally {
+            setDriveLoading(false);
         }
     };
 
@@ -318,7 +350,8 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
             <div>
                 <h2 className="text-3xl font-bold text-gray-900">Bulk Upload {plural}</h2>
                 <p className="text-gray-500 mt-1">
-                    Pick the folder that holds one sub-folder per {label.toLowerCase()}, each with its picture and its audio.
+                    Pick the folder that holds one sub-folder per {label.toLowerCase()}, each with its picture and its audio,
+                    or paste the link of a Google Drive folder laid out the same way.
                     Items are matched to existing {plural.toLowerCase()} by name; the rest are added as new ones.
                     Nothing is saved until you press Upload.
                 </p>
@@ -362,6 +395,29 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
                         </label>
                     </div>
                     {reading && <p className="text-sm text-gray-500 mt-3 inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Reading files…</p>}
+                    <form onSubmit={e => void loadDrive(e)} className="mt-5 pt-5 border-t border-gray-200 max-w-xl mx-auto" data-testid="bulk-drive">
+                        <label htmlFor="bulk-drive-url" className="block text-sm text-gray-700 font-medium mb-2">Or load from a Google Drive link</label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                            <div className="relative flex-1">
+                                <Link2 className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input
+                                    id="bulk-drive-url"
+                                    type="url"
+                                    value={driveUrl}
+                                    onChange={e => setDriveUrl(e.target.value)}
+                                    placeholder="https://drive.google.com/drive/folders/…"
+                                    className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-xl text-sm text-gray-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                                />
+                            </div>
+                            <Button type="submit" variant="outline" disabled={!driveUrl.trim() || driveLoading}>
+                                {driveLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
+                                {driveLoading ? 'Reading folder…' : 'Load'}
+                            </Button>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-2 text-left">Share the folder as “Anyone with the link”. The server copies the files straight from Drive.</p>
+                        {driveError && <p className="text-sm text-red-600 mt-2 text-left" role="alert">{driveError}</p>}
+                        {driveNote && <p className="text-sm text-gray-700 mt-2 text-left" data-testid="bulk-drive-note">{driveNote}</p>}
+                    </form>
                 </div>
             )}
 
@@ -526,7 +582,11 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
                                                                 <Music className="w-4 h-4 text-gray-400 flex-shrink-0" />
                                                                 <span className="truncate" title={row.audio.name}>{row.audio.name}</span>
                                                             </p>
-                                                            <p className="text-xs text-gray-500">{formatLength(shownSeconds[row.key])} · {formatSize(row.audio.size)}</p>
+                                                            <p className="text-xs text-gray-500">
+                                                                {isDriveFile(row.audio)
+                                                                    ? (shownSeconds[row.key] != null ? `${formatLength(shownSeconds[row.key])} · Google Drive` : 'On Google Drive')
+                                                                    : `${formatLength(shownSeconds[row.key])} · ${formatSize(row.audio.size)}`}
+                                                            </p>
                                                             <FileProgress run={run?.audio} bar={accent.bar} />
                                                         </div>
                                                     ) : (

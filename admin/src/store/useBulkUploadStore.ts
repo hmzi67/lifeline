@@ -2,9 +2,10 @@ import { create } from 'zustand';
 import { useEffect } from 'react';
 import api from '@/lib/axios';
 import { handleApiError, uploadFile } from '@/services/crudService';
+import { copyFromDrive, readUrlSeconds } from '@/services/driveImport';
 import {
     BULK_KINDS, type BulkKind, type ExistingItem, type PreviewRow, type RowStatus,
-    meditationTypeFor, minutesFromSeconds, normalizeTitle, saveRequest, withUploadType,
+    isDriveFile, meditationTypeFor, minutesFromSeconds, normalizeTitle, saveRequest, withUploadType,
 } from '@/lib/bulkMedia';
 
 /** Every existing item of the kind (the lists return at most 100 per page). */
@@ -33,7 +34,8 @@ export const loadExistingItems = async (kind: BulkKind): Promise<ExistingItem[]>
  * reloading the browser tab still stops it (the files only exist in this tab).
  */
 
-export type FileRun = { state: 'waiting' | 'uploading' | 'done' | 'failed'; fraction: number; url?: string; error?: string };
+/** `copying`: a Google Drive file the API is copying in (no progress to show until it is done). */
+export type FileRun = { state: 'waiting' | 'uploading' | 'done' | 'failed'; fraction: number; url?: string; error?: string; copying?: boolean };
 export type SaveRun = { state: 'waiting' | 'saving' | 'done' | 'failed'; message?: string };
 export type RowRun = { image?: FileRun; audio?: FileRun; save: SaveRun };
 
@@ -72,11 +74,19 @@ export const useBulkUploadStore = create<BulkUploadState>((set, get) => {
         if (!file) return null;
         const done = get().run?.runs[key]?.[role];
         if (done?.state === 'done' && done.url) return done.url;
-        patchRun(key, run => ({ ...run, [role]: { state: 'uploading', fraction: 0 } }));
+        const fromDrive = isDriveFile(file);
+        patchRun(key, run => ({ ...run, [role]: { state: 'uploading', fraction: 0, copying: fromDrive } }));
         try {
-            const url = await uploadFile(withUploadType(file), '/uploads', fraction =>
-                patchRun(key, run => ({ ...run, [role]: { state: 'uploading', fraction } })));
+            const url = fromDrive
+                ? await copyFromDrive(file)
+                : await uploadFile(withUploadType(file), '/uploads', fraction =>
+                    patchRun(key, run => ({ ...run, [role]: { state: 'uploading', fraction } })));
             patchRun(key, run => ({ ...run, [role]: { state: 'done', fraction: 1, url } }));
+            // A Drive file's length can't be read before it is copied: read it from the copy.
+            if (fromDrive && role === 'audio' && get().run?.seconds[key] == null) {
+                const seconds = await readUrlSeconds(url);
+                set(state => (state.run ? { run: { ...state.run, seconds: { ...state.run.seconds, [key]: seconds } } } : {}));
+            }
             return url;
         } catch (error) {
             patchRun(key, run => ({ ...run, [role]: { state: 'failed', fraction: 0, error: handleApiError(error) } }));

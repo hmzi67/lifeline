@@ -10,6 +10,11 @@ const { api, uploadFile } = vi.hoisted(() => ({
     uploadFile: vi.fn(),
 }));
 vi.mock('@/lib/axios', () => ({ default: api }));
+// jsdom loads no audio: the length of a copied Drive file comes from here.
+vi.mock('@/services/driveImport', async original => ({
+    ...(await original<typeof import('@/services/driveImport')>()),
+    readUrlSeconds: vi.fn(async () => 600),
+}));
 vi.mock('@/services/crudService', () => ({
     uploadFile,
     handleApiError: (error: any) => error?.response?.data?.message ?? error?.message ?? 'Failed',
@@ -305,5 +310,83 @@ describe('BulkMediaUpload: choosing, duplicates and leaving the page', () => {
         expect(screen.getByTestId('bulk-busy').textContent).toMatch(/Meditations are uploading/);
         pickFolder(SLEEP_STORIES.slice(0, 4));
         expect((screen.getByRole('button', { name: /Upload 2 sleep stories/ }) as HTMLButtonElement).disabled).toBe(true);
+    });
+});
+
+describe('BulkMediaUpload: Google Drive link', () => {
+    const LINK = 'https://drive.google.com/drive/folders/1RootFolderId?usp=sharing';
+    const listing = {
+        name: 'LifeLine',
+        truncated: false,
+        files: [
+            { id: 'audioId00001', name: 'Moon Harbour.mp3', folders: ['LifeLine', 'Sleep Stories', 'Moon Harbour'], mimeType: 'audio/mpeg' },
+            { id: 'imageId00001', name: 'cover.jpg', folders: ['LifeLine', 'Sleep Stories', 'Moon Harbour'], mimeType: 'image/jpeg' },
+            { id: 'videoId00001', name: 'clip.mp4', folders: ['LifeLine', 'Sleep Stories', 'Clip'], mimeType: 'video/mp4' },
+        ],
+    };
+
+    const loadLink = async () => {
+        await screen.findByTestId('bulk-folder-input');
+        fireEvent.change(screen.getByLabelText('Or load from a Google Drive link'), { target: { value: LINK } });
+        fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    };
+
+    it('lists a shared folder, then has the server copy each file in and saves the story', async () => {
+        api.post.mockImplementation(async (url: string, body: any) => {
+            if (url === '/uploads/drive/list') return { data: { success: true, data: listing } };
+            if (url === '/uploads/drive/import') return { data: { success: true, data: { url: `http://localhost:3000/uploads/copied/${body.name}` } } };
+            return { data: { success: true } };
+        });
+        const readDuration = vi.fn(async () => 151);
+        render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={readDuration} />);
+        await loadLink();
+
+        await waitFor(() => expect(screen.getByTestId('bulk-drive-note').textContent).toBe('3 files found in "LifeLine" on Google Drive.'));
+        expect(api.post).toHaveBeenCalledWith('/uploads/drive/list', { url: LINK });
+        expect(screen.getByTestId('bulk-summary').textContent).toBe('0 to update, 1 new, 1 file not used');
+        const row = rowFor('Moon Harbour');
+        expect(within(row).getByText('Add new')).toBeTruthy();
+        expect(within(row).getByText('On Google Drive')).toBeTruthy();
+        expect(row.querySelector('img')?.getAttribute('src')).toBe('https://drive.google.com/thumbnail?id=imageId00001&sz=w200');
+        // Nothing is read from or copied off Drive before Upload.
+        expect(readDuration).not.toHaveBeenCalled();
+        expect(api.post).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(screen.getByRole('button', { name: /Upload 1 sleep story/ }));
+
+        await waitFor(() => expect(screen.getByTestId('bulk-result').textContent).toBe('1 of 1 saved.'));
+        expect(uploadFile).not.toHaveBeenCalled();
+        expect(api.post).toHaveBeenCalledWith('/uploads/drive/import', { id: 'imageId00001', name: 'cover.jpg' });
+        expect(api.post).toHaveBeenCalledWith('/uploads/drive/import', { id: 'audioId00001', name: 'Moon Harbour.mp3' });
+        // The length is read from the copy: 600 seconds is 10 minutes.
+        expect(api.post).toHaveBeenCalledWith('/sleep-stories', {
+            title: 'Moon Harbour', isActive: true, duration: 10,
+            image: 'http://localhost:3000/uploads/copied/cover.jpg',
+            audioUrl: 'http://localhost:3000/uploads/copied/Moon Harbour.mp3',
+        });
+    });
+
+    it('shows why a link could not be read', async () => {
+        api.post.mockRejectedValue({ response: { data: { message: 'Google Drive did not open that link.' } } });
+        render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} />);
+        await loadLink();
+        expect((await screen.findByRole('alert')).textContent).toBe('Google Drive did not open that link.');
+        expect(screen.queryAllByTestId('bulk-row')).toHaveLength(0);
+    });
+
+    it('shows a file Drive would not hand over as failed, and saves nothing for it', async () => {
+        api.post.mockImplementation(async (url: string) => {
+            if (url === '/uploads/drive/list') return { data: { success: true, data: listing } };
+            if (url === '/uploads/drive/import') throw { response: { data: { message: 'Share it as "Anyone with the link".' } } };
+            return { data: { success: true } };
+        });
+        render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} />);
+        await loadLink();
+        await screen.findByTestId('bulk-drive-note');
+        fireEvent.click(screen.getByRole('button', { name: /Upload 1 sleep story/ }));
+
+        await waitFor(() => expect(screen.getByTestId('bulk-result').textContent).toBe('0 of 1 saved, 1 failed.'));
+        expect(screen.getAllByText('Upload failed: Share it as "Anyone with the link".').length).toBeGreaterThan(0);
+        expect(api.post).not.toHaveBeenCalledWith('/sleep-stories', expect.anything());
     });
 });

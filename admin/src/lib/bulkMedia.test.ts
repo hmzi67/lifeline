@@ -43,6 +43,10 @@ describe('titles from names', () => {
         expect(normalizeTitle('  Be Present, Begin Again ')).toBe('be present begin again');
         expect(normalizeTitle('Rain & Thunder')).toBe('rain and thunder');
         expect(normalizeTitle('Café Calm')).toBe('cafe calm');
+        // Other scripts are kept, so their titles don't all read as one.
+        expect(normalizeTitle('雨の音 (Rain)')).toBe('雨の音 rain');
+        expect(normalizeTitle('雨の音')).not.toBe(normalizeTitle('風の音'));
+        expect(normalizeTitle('Sueño Profundo')).toBe('sueno profundo');
     });
 
     it('strips every media extension and copy markers from file names', () => {

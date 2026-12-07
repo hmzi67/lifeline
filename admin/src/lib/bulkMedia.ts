@@ -50,14 +50,17 @@ const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'm4v', 'webm', 'avi', 'mkv', 'mp
 /** System files a folder copy brings along; never worth mentioning. */
 const JUNK_FILES = new Set(['thumbs.db', 'desktop.ini', '.ds_store']);
 
-/** Lower case, accents and punctuation dropped, spaces collapsed: "Be Present, Begin Again " -> "be present begin again". */
+/**
+ * Lower case, accents and punctuation dropped, spaces collapsed: "Be Present, Begin Again " ->
+ * "be present begin again". Letters and digits of every script are kept ("Sueño", "雨の音").
+ */
 export const normalizeTitle = (value: string): string =>
     value
         .normalize('NFKD')
-        .replace(/[̀-ͯ]/g, '')
+        .replace(/\p{M}/gu, '')
         .toLowerCase()
         .replace(/&/g, ' and ')
-        .replace(/[^a-z0-9]+/g, ' ')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
         .trim();
 
 const extensionOf = (name: string) => {
@@ -121,6 +124,22 @@ export interface ExistingItem {
 }
 
 export const pathOf = ({ file, folders }: PickedFile) => [...folders, file.name].join('/');
+
+/**
+ * A file listed from a shared Google Drive folder: an empty stand-in carrying the Drive id. The
+ * API copies it from Drive when the upload reaches it, so its size isn't known here.
+ */
+export type DriveFile = File & { driveId: string };
+
+export const driveFile = (id: string, name: string, type?: string | null): DriveFile =>
+    Object.assign(new File([], name, { type: type ?? '' }), { driveId: id });
+
+export const isDriveFile = (file: File | null | undefined): file is DriveFile =>
+    typeof (file as DriveFile | null | undefined)?.driveId === 'string';
+
+/** Drive's small preview of a picture (Drive answers for files shared with anyone). */
+export const driveThumbnailUrl = (file: DriveFile) =>
+    `https://drive.google.com/thumbnail?id=${encodeURIComponent(file.driveId)}&sz=w200`;
 
 /** "image" | "audio", or why the file is not used. */
 export const classifyFile = (file: File): { role: FileRole } | { reason: string } => {
@@ -187,11 +206,12 @@ export const groupFiles = (picked: PickedFile[], kind: BulkKind): { groups: Bulk
             ignored.push({ path: pathOf(item), reason: classified.reason });
             continue;
         }
-        if (item.file.size > MAX_UPLOAD_BYTES) {
+        // A Drive file's size is checked by the API when it copies it.
+        if (!isDriveFile(item.file) && item.file.size > MAX_UPLOAD_BYTES) {
             ignored.push({ path: pathOf(item), reason: 'Larger than 100 MB' });
             continue;
         }
-        if (item.file.size === 0) {
+        if (!isDriveFile(item.file) && item.file.size === 0) {
             ignored.push({ path: pathOf(item), reason: 'The file is empty' });
             continue;
         }
