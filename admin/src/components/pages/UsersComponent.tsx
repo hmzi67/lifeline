@@ -4,7 +4,6 @@ import {
     Plus,
     User,
     Mail,
-    Calendar,
     Search,
     Filter,
     MoreHorizontal,
@@ -61,6 +60,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import type { UserProfile } from '@/types/user.types';
+import UserDetailsBody from './UserDetailsBody';
 import { isPasswordLengthValid, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 
 const columnHelper = createColumnHelper<UserProfile>();
@@ -580,7 +580,7 @@ const UsersComponent: React.FC = () => {
 
             {/* User Details Dialog */}
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-                <DialogContent className="max-w-md">
+                <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-3">
                             <Avatar className="w-12 h-12">
@@ -599,37 +599,13 @@ const UsersComponent: React.FC = () => {
                     <div className="space-y-4">
                         <Separator />
 
-                        <div className="space-y-4">
-                            <div className="flex items-center gap-3">
-                                <Mail className="w-5 h-5 text-gray-500" />
-                                <div>
-                                    <div className="text-sm font-medium">Email</div>
-                                    <div className="text-sm text-gray-600">{selectedUser?.email}</div>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center gap-3">
-                                <Calendar className="w-5 h-5 text-gray-500" />
-                                <div>
-                                    <div className="text-sm font-medium">Last Active</div>
-                                    <div className="text-sm text-gray-600">{selectedUser?.lastActiveAt ? formatDate(selectedUser.lastActiveAt) : 'Not yet'}</div>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center gap-3">
-                                <User className="w-5 h-5 text-gray-500" />
-                                <div>
-                                    <div className="text-sm font-medium">User ID</div>
-                                    <div className="text-sm text-gray-600 font-mono">{selectedUser?.id}</div>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center gap-3">
-                                <div className="w-5 h-5 flex items-center justify-center">
-                                    {selectedUser && getStatusBadge(selectedUser)}
-                                </div>
-                            </div>
-                        </div>
+                        {selectedUser?.id && (
+                            <UserDetailsBody
+                                userId={selectedUser.id}
+                                email={selectedUser.email}
+                                statusBadge={getStatusBadge(selectedUser)}
+                            />
+                        )}
 
                         <Separator />
 

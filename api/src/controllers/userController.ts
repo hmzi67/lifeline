@@ -11,6 +11,7 @@ import { isSuspended } from '../utils/accountAccess.js';
 import { generateTokens } from './authController.js';
 import { isValidTimeZone } from '../services/missedActivityReminders.js';
 import { passwordLengthProblem } from '../utils/passwordPolicy.js';
+import { getAdminUserDetails, withLastSeen } from '../services/adminUserDetails.js';
 
 const USER_SETTINGS_DEFAULTS = {
   theme: 'system',
@@ -490,13 +491,15 @@ export const getAllUsers = async (req: Request, res: Response) => {
       skip,
       take: limitNum,
     });
+    // last_active_at is only saved since 2026-12-02: older users fall back to their newest sign-in or log.
+    const usersWithLastSeen = await withLastSeen(users);
 
     const totalPages = Math.ceil(totalUsers / limitNum);
 
     res.status(200).json({
       success: true,
       data: {
-        users,
+        users: usersWithLastSeen,
         pagination: {
           currentPage: pageNum,
           totalPages,
@@ -1154,5 +1157,19 @@ export const getUserWithRelations = async (req: Request, res: Response) => {
       success: false,
       message: 'Failed to fetch user data',
     });
+  }
+};
+
+/** Admin: what the Users page's details pop-up shows (profile answers, VIP, plans, referral, activity). */
+export const getAdminUserDetailsHandler = async (req: Request, res: Response) => {
+  try {
+    const details = await getAdminUserDetails(req.params.id);
+    if (!details) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    res.status(200).json({ success: true, data: details });
+  } catch (error) {
+    console.error('Get admin user details error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch user details' });
   }
 };

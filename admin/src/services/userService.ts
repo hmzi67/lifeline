@@ -1,5 +1,5 @@
 import api from "@/lib/axios";
-import type { UserProfile } from "@/types/user.types";
+import type { AdminUserDetails, UserProfile } from "@/types/user.types";
 
 export interface CreateUserData {
   email: string;
@@ -77,6 +77,14 @@ export const userService = {
   deleteUser: async (id: string) => {
     const response = await api.delete<ApiResponse<{ user: UserProfile }>>(
       `/user/admin/users/${id}`
+    );
+    return response.data;
+  },
+
+  // Everything the Users page's details pop-up shows about one user
+  getUserDetails: async (id: string) => {
+    const response = await api.get<ApiResponse<AdminUserDetails>>(
+      `/user/admin/users/${id}/details`
     );
     return response.data;
   },
