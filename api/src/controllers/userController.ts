@@ -11,7 +11,7 @@ import { isSuspended } from '../utils/accountAccess.js';
 import { generateTokens } from './authController.js';
 import { isValidTimeZone } from '../services/missedActivityReminders.js';
 import { passwordLengthProblem } from '../utils/passwordPolicy.js';
-import { getAdminUserDetails, withLastSeen } from '../services/adminUserDetails.js';
+import { ACTIVITY_DAYS, getAdminUserActivity, getAdminUserDetails, withLastSeen } from '../services/adminUserDetails.js';
 
 const USER_SETTINGS_DEFAULTS = {
   theme: 'system',
@@ -1171,5 +1171,20 @@ export const getAdminUserDetailsHandler = async (req: Request, res: Response) =>
   } catch (error) {
     console.error('Get admin user details error:', error);
     res.status(500).json({ success: false, message: 'Failed to fetch user details' });
+  }
+};
+
+/** Admin: the user's logged entries of the last 30 days, newest first (the Users page's View Activity). */
+export const getAdminUserActivityHandler = async (req: Request, res: Response) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id: req.params.id }, select: { id: true } });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    const items = await getAdminUserActivity(user.id);
+    res.status(200).json({ success: true, data: { days: ACTIVITY_DAYS, items } });
+  } catch (error) {
+    console.error('Get admin user activity error:', error);
+    res.status(500).json({ success: false, message: 'Failed to fetch user activity' });
   }
 };

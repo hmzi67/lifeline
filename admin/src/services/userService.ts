@@ -1,5 +1,5 @@
 import api from "@/lib/axios";
-import type { AdminUserDetails, UserProfile } from "@/types/user.types";
+import type { AdminUserActivity, AdminUserDetails, UserProfile } from "@/types/user.types";
 
 export interface CreateUserData {
   email: string;
@@ -85,6 +85,14 @@ export const userService = {
   getUserDetails: async (id: string) => {
     const response = await api.get<ApiResponse<AdminUserDetails>>(
       `/user/admin/users/${id}/details`
+    );
+    return response.data;
+  },
+
+  // The user's logged entries of the last 30 days, newest first (View Activity)
+  getUserActivity: async (id: string) => {
+    const response = await api.get<ApiResponse<AdminUserActivity>>(
+      `/user/admin/users/${id}/activity`
     );
     return response.data;
   },

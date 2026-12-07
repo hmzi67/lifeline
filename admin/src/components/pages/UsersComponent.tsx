@@ -61,6 +61,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import type { UserProfile } from '@/types/user.types';
 import UserDetailsBody from './UserDetailsBody';
+import UserActivityList from './UserActivityList';
 import { isPasswordLengthValid, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
 
 const columnHelper = createColumnHelper<UserProfile>();
@@ -73,6 +74,7 @@ const UsersComponent: React.FC = () => {
     const currentAdminId = useAuthStore(s => s.user?.id);
     const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
+    const [isActivityOpen, setIsActivityOpen] = useState(false);
     const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
     const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
     const [sorting, setSorting] = useState<SortingState>([]);
@@ -624,9 +626,60 @@ const UsersComponent: React.FC = () => {
                                 <Edit className="w-4 h-4 mr-2" />
                                 Edit User
                             </Button>
-                            <Button variant="outline" size="sm" className="flex-1">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="flex-1"
+                                onClick={() => {
+                                    setIsDialogOpen(false);
+                                    setIsActivityOpen(true);
+                                }}
+                            >
                                 <Eye className="w-4 h-4 mr-2" />
                                 View Activity
+                            </Button>
+                        </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            {/* User Activity Dialog (View Activity) */}
+            <Dialog open={isActivityOpen} onOpenChange={setIsActivityOpen}>
+                <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-3">
+                            <Avatar className="w-12 h-12">
+                                <AvatarImage src={selectedUser?.profileImage} alt={selectedUser?.username} />
+                                <AvatarFallback className="bg-gradient-to-r from-blue-400 to-purple-500 text-white">
+                                    {selectedUser?.username?.charAt(0)?.toUpperCase() || <User className="w-6 h-6" />}
+                                </AvatarFallback>
+                            </Avatar>
+                            <div>
+                                <div className="text-xl font-semibold">{selectedUser?.username}</div>
+                                <div className="text-sm text-gray-500 font-normal">Activity</div>
+                            </div>
+                        </DialogTitle>
+                    </DialogHeader>
+
+                    <div className="space-y-4">
+                        <Separator />
+
+                        {selectedUser?.id && <UserActivityList userId={selectedUser.id} />}
+
+                        <Separator />
+
+                        <div className="flex gap-2 pt-2">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="flex-1"
+                                onClick={() => {
+                                    setIsActivityOpen(false);
+                                    setIsDialogOpen(true);
+                                }}
+                            >
+                                <User className="w-4 h-4 mr-2" />
+                                Back to Details
                             </Button>
                         </div>
                     </div>

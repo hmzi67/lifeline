@@ -141,3 +141,12 @@ export interface Achievement {
   icon?: string;
   earned?: string;
 }
+
+export type UserActivityKind =
+  | 'meal' | 'food' | 'water' | 'sleep' | 'weight' | 'fast' | 'medication' | 'meditation' | 'workout' | 'challenge';
+
+/** GET /user/admin/users/:id/activity: logged entries of the last `days` days, newest first (at most 200). */
+export interface AdminUserActivity {
+  days: number;
+  items: { kind: UserActivityKind; at: string; title: string; detail: string | null }[];
+}

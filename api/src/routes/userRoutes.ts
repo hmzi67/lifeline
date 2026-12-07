@@ -10,6 +10,7 @@ import {
     getUserStats,
     getUserWithRelations,
     getAdminUserDetailsHandler,
+    getAdminUserActivityHandler,
     registerPushToken,
     updateOwnProfile,
     updateUser,
@@ -51,6 +52,7 @@ userRoute.post('/push-token', authenticate, validateBody(pushTokenBody), registe
 userRoute.get('/admin/users', authenticate, authorize(['admin']), getAllUsers);
 userRoute.get('/admin/stats', authenticate, authorize(['admin']), getUserStats);
 userRoute.get('/admin/users/:id/details', authenticate, authorize(['admin']), getAdminUserDetailsHandler);
+userRoute.get('/admin/users/:id/activity', authenticate, authorize(['admin']), getAdminUserActivityHandler);
 userRoute.get('/admin/users/:id', authenticate, authorize(['admin']), getUserWithRelations);
 userRoute.put('/admin/users/:id', authenticate, authorize(['admin']), mediaUpload.single('file'), validateBody(adminUserBody), updateUser);
 userRoute.post('/admin/users', authenticate, authorize(['admin']), validateBody(adminUserBody), createUser);

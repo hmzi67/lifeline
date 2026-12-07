@@ -196,3 +196,146 @@ export const getAdminUserDetails = async (userId: string, now = new Date()) => {
 };
 
 export type AdminUserDetails = NonNullable<Awaited<ReturnType<typeof getAdminUserDetails>>>;
+
+export type ActivityKind =
+  | 'meal' | 'food' | 'water' | 'sleep' | 'weight' | 'fast' | 'medication' | 'meditation' | 'workout' | 'challenge';
+
+export interface ActivityItem {
+  kind: ActivityKind;
+  at: Date;
+  title: string;
+  detail: string | null;
+}
+
+/** The most entries the admin's activity list returns. */
+export const ACTIVITY_LIMIT = 200;
+
+const joinDetail = (...parts: (string | number | null | undefined | false)[]) =>
+  parts.filter((p) => p !== null && p !== undefined && p !== false && p !== '').join(' · ') || null;
+
+const hoursAndMinutes = (minutes: number | null | undefined) => {
+  if (!minutes || minutes <= 0) return null;
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  return h > 0 ? `${h}h${m ? ` ${m}m` : ''}` : `${m}m`;
+};
+
+const kcal = (calories: number | null | undefined) => (calories ? `${calories} kcal` : null);
+
+/** Everything the user logged in the last ACTIVITY_DAYS days, newest first (the admin's View Activity list). */
+export const getAdminUserActivity = async (userId: string, now = new Date()): Promise<ActivityItem[]> => {
+  const since = new Date(now.getTime() - ACTIVITY_DAYS * DAY_MS);
+  const sinceDate = new Date(Date.UTC(since.getUTCFullYear(), since.getUTCMonth(), since.getUTCDate()));
+  const take = ACTIVITY_LIMIT;
+  const byDate = { userId, date: { gte: sinceDate } };
+
+  const [meals, foods, water, sleep, weights, fasts, doses, meditations, workouts, challenges] = await Promise.all([
+    prisma.dietMealLog.findMany({
+      where: byDate, orderBy: { loggedAt: 'desc' }, take,
+      select: { mealName: true, mealType: true, calories: true, loggedAt: true, meal: { select: { name: true } } },
+    }),
+    prisma.foodLog.findMany({
+      where: byDate, orderBy: { loggedAt: 'desc' }, take,
+      select: { name: true, mealType: true, calories: true, source: true, loggedAt: true },
+    }),
+    prisma.waterIntakeLog.findMany({
+      where: byDate, orderBy: [{ date: 'desc' }, { loggedAt: 'desc' }], take,
+      select: { amount: true, unit: true, drinkType: true, date: true, loggedAt: true },
+    }),
+    prisma.sleepLog.findMany({
+      where: byDate, orderBy: { date: 'desc' }, take,
+      select: { durationMinutes: true, sleepQuality: true, date: true },
+    }),
+    prisma.weightLog.findMany({
+      where: byDate, orderBy: { date: 'desc' }, take,
+      select: { weight: true, unit: true, date: true, loggedAt: true },
+    }),
+    prisma.fastingLog.findMany({
+      where: byDate, orderBy: { date: 'desc' }, take,
+      select: { durationMinutes: true, targetMinutes: true, status: true, date: true, startedAt: true },
+    }),
+    prisma.medicationIntake.findMany({
+      where: byDate, orderBy: { recordedAt: 'desc' }, take,
+      select: { status: true, doseIndex: true, recordedAt: true, medication: { select: { name: true, dose: true } } },
+    }),
+    prisma.userMeditationLog.findMany({
+      where: { userId, completedAt: { gte: since } }, orderBy: { completedAt: 'desc' }, take,
+      select: { durationSeconds: true, completedAt: true, meditation: { select: { name: true } } },
+    }),
+    prisma.userExerciseProgress.findMany({
+      where: { userId, completedAt: { gte: since } }, orderBy: { completedAt: 'desc' }, take,
+      select: {
+        completedAt: true, progressPercent: true,
+        exerciseSchedule: { select: { sets: true, reps: true, duration: true, exercise: { select: { name: true } } } },
+      },
+    }),
+    prisma.userChallenge.findMany({
+      where: { userId, OR: [{ joinedAt: { gte: since } }, { requestedAt: { gte: since } }, { completedAt: { gte: since } }] },
+      orderBy: { requestedAt: { sort: 'desc', nulls: 'last' } }, take,
+      select: { status: true, joinedAt: true, requestedAt: true, completedAt: true, challenge: { select: { name: true } } },
+    }),
+  ]);
+
+  const items: ActivityItem[] = [
+    ...meals.map((m) => ({
+      kind: 'meal' as const, at: m.loggedAt,
+      title: `Plan meal: ${m.mealName || m.meal?.name || 'meal'}`,
+      detail: joinDetail(m.mealType, kcal(m.calories)),
+    })),
+    ...foods.map((f) => ({
+      kind: 'food' as const, at: f.loggedAt,
+      title: `Food: ${f.name}`,
+      detail: joinDetail(f.mealType, kcal(f.calories), f.source),
+    })),
+    ...water.flatMap((w) => (w.loggedAt ?? w.date ? [{
+      kind: 'water' as const, at: (w.loggedAt ?? w.date) as Date,
+      title: `Water: ${w.amount ?? '?'}${w.unit ? ` ${w.unit}` : ''}`,
+      // A plain "water" drink type would only repeat the title.
+      detail: joinDetail(w.drinkType?.toLowerCase() === 'water' ? null : w.drinkType),
+    }] : [])),
+    ...sleep.flatMap((s) => (s.date ? [{
+      kind: 'sleep' as const, at: s.date,
+      title: `Sleep: ${hoursAndMinutes(s.durationMinutes) ?? 'logged'}`,
+      detail: joinDetail(s.sleepQuality),
+    }] : [])),
+    ...weights.map((w) => ({
+      kind: 'weight' as const, at: w.loggedAt ?? w.date,
+      title: `Weigh-in: ${w.weight}${w.unit ? ` ${w.unit}` : ' kg'}`,
+      detail: null,
+    })),
+    ...fasts.flatMap((f) => (f.startedAt ?? f.date ? [{
+      kind: 'fast' as const, at: (f.startedAt ?? f.date) as Date,
+      title: `Fast: ${hoursAndMinutes(f.durationMinutes) ?? (f.status ? f.status.toLowerCase() : 'logged')}`,
+      detail: joinDetail(f.targetMinutes ? `target ${hoursAndMinutes(f.targetMinutes)}` : null, f.durationMinutes ? f.status?.toLowerCase() : null),
+    }] : [])),
+    ...doses.map((d) => ({
+      kind: 'medication' as const, at: d.recordedAt,
+      title: `${d.status === 'TAKEN' ? 'Took' : 'Skipped'} ${d.medication?.name || 'medicine'}`,
+      detail: joinDetail(d.medication?.dose, `dose ${d.doseIndex + 1}`),
+    })),
+    ...meditations.map((m) => ({
+      kind: 'meditation' as const, at: m.completedAt,
+      title: `Meditation: ${m.meditation?.name || 'session'}`,
+      detail: joinDetail(m.durationSeconds ? `${Math.max(1, Math.round(m.durationSeconds / 60))} min` : null),
+    })),
+    ...workouts.flatMap((w) => (w.completedAt ? [{
+      kind: 'workout' as const, at: w.completedAt,
+      title: `Workout: ${w.exerciseSchedule?.exercise?.name || 'exercise'}`,
+      detail: joinDetail(
+        w.exerciseSchedule?.sets && w.exerciseSchedule.reps ? `${w.exerciseSchedule.sets} × ${w.exerciseSchedule.reps}` : null,
+        w.exerciseSchedule?.duration,
+      ),
+    }] : [])),
+    ...challenges.flatMap((c) => {
+      const at = c.completedAt ?? c.joinedAt ?? c.requestedAt;
+      // requested_at was filled in for old rows by a later migration: judge the entry by the date shown.
+      return at && at >= since ? [{
+        kind: 'challenge' as const, at,
+        title: `Challenge: ${c.challenge?.name || 'challenge'}`,
+        detail: c.status.toLowerCase().replace(/_/g, ' '),
+      }] : [];
+    }),
+  ];
+
+  return items.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, ACTIVITY_LIMIT);
+};
