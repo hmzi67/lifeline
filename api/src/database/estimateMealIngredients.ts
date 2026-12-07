@@ -107,7 +107,8 @@ export type Dish = {
 // With its steps each dish's reply is about 250 tokens; 12 a call stays well under the output limit.
 const BATCH = 12;
 
-export type DishCard = { ingredients: Ingredient[]; steps: string[] | null; check?: string };
+/** `skip`: the list is too far off to save; the dish keeps its old text until a later run. */
+export type DishCard = { ingredients: Ingredient[]; steps: string[] | null; check?: string; skip?: boolean };
 
 // A list more than 3x off the meal's calories is the wrong food, not the wrong amounts.
 const MAX_FIT = 3;
@@ -128,13 +129,17 @@ export const fitToCalories = (
   return { items: scaleIngredients(items, factor), factor };
 };
 
-/** The card with grams fitted to the reference meal's calories, and a line saying what was done. */
-const checkCard = async (card: DishCard, targetKcal: number): Promise<DishCard> => {
+/**
+ * The card with grams fitted to the reference meal's calories, and a line saying what was done.
+ * A list USDA puts at more than 3x off the meal is not saved: either the model or the lookup has
+ * the wrong food, and neither the model's grams nor scaled ones can be trusted.
+ */
+export const checkCard = async (card: DishCard, targetKcal: number): Promise<DishCard> => {
   try {
     const { missing, totals } = await nutritionFor(card.ingredients);
     if (missing.length) return { ...card, check: `not checked: USDA doesn't know ${missing.join(', ')}` };
     const fitted = fitToCalories(card.ingredients, totals.kcal, targetKcal);
-    if (!fitted) return { ...card, check: `not checked: list has ${totals.kcal} kcal, too far from ${targetKcal}` };
+    if (!fitted) return { ...card, skip: true, check: `skipped: list has ${totals.kcal} kcal, too far from ${targetKcal}` };
     return {
       ...card,
       ingredients: fitted.items,
@@ -262,14 +267,20 @@ const main = async () => {
 
   // Grams fitted to each reference meal's calories with USDA values.
   const unchecked: string[] = [];
+  const skipped: string[] = [];
   for (const dish of all) {
     const card = lists.get(dish.key);
     if (!card) continue;
     const checked = await checkCard(card, dish.calories);
+    if (checked.skip) {
+      lists.delete(dish.key);
+      skipped.push(`${dish.name}: ${checked.check}`);
+      continue;
+    }
     lists.set(dish.key, checked);
     if (checked.check?.startsWith('not checked')) unchecked.push(`${dish.name}: ${checked.check}`);
   }
-  console.log(`  checked ${all.length - unchecked.length}/${all.length} dishes with USDA values`);
+  console.log(`  checked ${all.length - unchecked.length - skipped.length}/${all.length} dishes with USDA values`);
 
   const updates = meals.flatMap((meal) => {
     const key = dishKey(meal.name, meal.mealType.name);
@@ -301,6 +312,7 @@ const main = async () => {
     console.log(`\n--- ${row.name} (${row.kcal} kcal) [${row.check ?? 'not checked'}]\n${row.recipe}`);
   }
   if (unchecked.length) console.log(`\nNot checked with USDA (model's grams kept):\n  ${unchecked.join('\n  ')}`);
+  if (skipped.length) console.log(`\nSkipped, nothing saved (they keep their old text):\n  ${skipped.join('\n  ')}`);
   const withSteps = updates.filter((row) => row.hasSteps).length;
   console.log(
     `\n${updates.length} of ${meals.length} meals got a list, ${withSteps} with new steps ` +

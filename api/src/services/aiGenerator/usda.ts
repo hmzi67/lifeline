@@ -90,10 +90,21 @@ const STATE_WORDS = new Set(
  * is a different food with different calories.
  */
 const OTHER_PRODUCT_WORDS = new Set(
-  'butter oil sauce dressing powder flour juice bar candied dehydrated breaded nugget tender fried chip syrup soup salad babyfood baby cookie cake pie cracker cereal pudding jam jelly spread pickled pickle glutinous skin sandwich burger pizza casserole stew curry mix flavored imitation substitute paste puree concentrate noodle milk cream bread bun roll muffin pancake waffle candy chocolate dessert smoked cured sausage jerky stuffed coated battered glazed sweetened dried beverage parfait omelet omelette chili italian scrambled benedict hibiscus herbal'.split(
+  // "sweet potato" came back as sweet potato leaves and tots, "potato" as a potato patty,
+  // "kidney beans" as sprouted beans.
+  'butter oil sauce dressing powder flour juice bar candied dehydrated breaded nugget tender fried chip syrup soup salad babyfood baby cookie cake pie cracker cereal pudding jam jelly spread pickled pickle glutinous skin sandwich burger pizza casserole stew curry mix flavored imitation substitute paste puree concentrate noodle milk cream bread bun roll muffin pancake waffle candy chocolate dessert smoked cured sausage jerky stuffed coated battered glazed sweetened dried beverage parfait omelet omelette chili italian scrambled benedict hibiscus herbal leaf leave tot patty sprouted'.split(
     ' ',
   ),
 );
+
+/**
+ * Words for how a food is cut or served ("salmon fillet", "pineapple chunks", "spinach leaves").
+ * USDA leaves them out, so they may be missing from a description even as the name's last word.
+ */
+const FORM_WORDS = new Set('fillet steak chunk piece cube strip slice wedge floret stick half segment spear kernel leaf leave'.split(' '));
+
+/** Words saying a food was cooked. A raw or dry entry for a cooked food has 2-3x its calories per 100 g. */
+const COOKED_WORDS = new Set('cooked boiled baked roasted grilled steamed broiled poached sauteed stewed braised'.split(' '));
 
 /** Breakfast cereals are filed as "Cereals, ...", so "cereal" is the right kind of food for these. */
 const CEREAL_WORDS = new Set(['granola', 'muesli', 'oat', 'oatmeal', 'cornflake', 'flake', 'bran']);
@@ -151,7 +162,10 @@ const wordsOf = (text: string) => (text.toLowerCase().match(/[a-z]+/g) ?? []).ma
  * How well a USDA food description fits an ingredient name.
  * - score (0 to 1): share of the name's food words found in the description; the first word
  *   counts double ("salmon fillet" is salmon).
- * - otherProduct: the description is a different product the name didn't ask for (see above).
+ * - otherProduct: the description is a different food: a product the name didn't ask for (see
+ *   above), the raw or dry food for a cooked one ("cooked farro" came back as dry farro), or a
+ *   food without the name's main word, its last before any comma ("cherry tomatoes" came back as
+ *   cherries, "turkey chili" as ground turkey).
  * - state: share of the name's preparation words (raw, cooked...) that match; when the name has
  *   none, a raw food scores 1, since a bare name ("banana") means the plain food.
  * - extras: description words the name doesn't have; fewer means a plainer, more generic food.
@@ -174,9 +188,19 @@ export const matchScore = (query: string, description: string) => {
   // "Sweet potato, baked, fat added" has more calories than the plain food ("no added fat" is fine).
   const lower = description.toLowerCase();
   const fatAdded = /\b(fat|oil|butter|salt|sugar)s? added\b/.test(lower) && !/\b(fat|oil|butter|salt|sugar)s? added\b/.test(query.toLowerCase());
+  const uncooked =
+    queryWords.some((word) => COOKED_WORDS.has(word)) &&
+    (found.has('raw') || found.has('dry')) &&
+    !described.some((word) => COOKED_WORDS.has(word));
+  const head = wordsOf(query.split(',')[0])
+    .filter((word) => word.length > 2 && !STATE_WORDS.has(word))
+    .pop();
+  const headMissing = !!head && !found.has(head) && !FORM_WORDS.has(head);
   const otherProduct =
     addsFood ||
     fatAdded ||
+    uncooked ||
+    headMissing ||
     described.some(
       (word) =>
         (OTHER_PRODUCT_WORDS.has(word) || OTHER_PRODUCT_WORDS.has(`${word}s`)) &&
@@ -233,8 +257,10 @@ export const lookupFood = async (name: string, signal?: AbortSignal): Promise<Pe
   const own = localFood(key);
   if (own) return own;
   if (cache.has(key)) return cache.get(key) ?? null;
+  const terms = searchTerms(name);
   const kept = await store?.get(key).catch(() => null);
-  if (kept) {
+  // A match kept before the matching rules last changed is looked up again if they now reject it.
+  if (kept && (!kept.food || pickBestMatch(terms, [kept.food]))) {
     cache.set(key, kept.food);
     return kept.food;
   }
@@ -242,7 +268,6 @@ export const lookupFood = async (name: string, signal?: AbortSignal): Promise<Pe
   const apiKey = process.env.USDA_API_KEY;
   if (!apiKey) throw new JobError('USDA_API_KEY is not set on the server.');
 
-  const terms = searchTerms(name);
   const response = await search(terms, apiKey, signal);
   if (response.status === 429 || response.status >= 500) throw new JobError(`USDA is busy (${response.status}).`, true);
   if (response.status === 401 || response.status === 403) throw new JobError(`USDA refused the key (${response.status}). Check USDA_API_KEY.`);

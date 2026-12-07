@@ -1,4 +1,9 @@
-import { cleanIngredients, cleanSteps, fitToCalories, recipeWithIngredients, scaleIngredients } from '../src/database/estimateMealIngredients';
+import { checkCard, cleanIngredients, cleanSteps, fitToCalories, recipeWithIngredients, scaleIngredients } from '../src/database/estimateMealIngredients';
+import { nutritionFor } from '../src/services/aiGenerator/usda';
+
+jest.mock('../src/services/aiGenerator/usda', () => ({ ...jest.requireActual('../src/services/aiGenerator/usda'), nutritionFor: jest.fn() }));
+const nutritionForMock = nutritionFor as jest.MockedFunction<typeof nutritionFor>;
+const totals = (kcal: number) => ({ found: [], missing: [], totals: { kcal, protein: 0, carbs: 0, fat: 0 } });
 
 describe('meal ingredient backfill helpers', () => {
   it('keeps usable items, lower-cases names and rounds grams like portion scaling', () => {
@@ -106,5 +111,31 @@ describe('meal ingredient backfill helpers', () => {
 
   it('keeps an empty recipe to just the ingredients', () => {
     expect(recipeWithIngredients([{ name: 'banana', grams: 120 }], null)).toBe('Ingredients:\n- banana: 120 g');
+  });
+});
+
+describe('checking a dish card with USDA values', () => {
+  const card = { ingredients: [{ name: 'farro, cooked', grams: 200 }, { name: 'olive oil', grams: 10 }], steps: ['Cook.', 'Serve.'] };
+
+  it('scales the grams to the meal when the list is close enough', async () => {
+    nutritionForMock.mockResolvedValueOnce(totals(400));
+    const checked = await checkCard(card, 320);
+    expect(checked.skip).toBeUndefined();
+    expect(checked.ingredients).toEqual([{ name: 'farro, cooked', grams: 160 }, { name: 'olive oil', grams: 8 }]);
+  });
+
+  it('skips a list more than 3x off the meal, so nothing is saved for it', async () => {
+    nutritionForMock.mockResolvedValueOnce(totals(1081));
+    const checked = await checkCard(card, 320);
+    expect(checked.skip).toBe(true);
+    expect(checked.check).toBe('skipped: list has 1081 kcal, too far from 320');
+  });
+
+  it('keeps the model grams when USDA does not know an ingredient', async () => {
+    nutritionForMock.mockResolvedValueOnce({ ...totals(0), missing: ['polenta, cooked'] });
+    const checked = await checkCard(card, 320);
+    expect(checked.skip).toBeUndefined();
+    expect(checked.ingredients).toBe(card.ingredients);
+    expect(checked.check).toMatch(/^not checked/);
   });
 });
