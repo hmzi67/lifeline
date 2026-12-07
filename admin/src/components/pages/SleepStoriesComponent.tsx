@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
     BookOpen, Plus, Loader2, AlertCircle, Edit, Trash2,
-    ArrowLeft, Volume2, Tag, User, Clock, CheckCircle, XCircle,
+    ArrowLeft, Volume2, Tag, User, Clock, CheckCircle, XCircle, FolderUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import BulkMediaUpload from './BulkMediaUpload';
 import api from '@/lib/axios';
 import { MediaUploadField } from '@/components/shared/MediaUploadField';
 
@@ -279,14 +280,15 @@ const SleepStoryEditor: React.FC<EditorProps> = ({ storyId, onSave, onCancel }) 
 // ── List ──────────────────────────────────────────────────────────────────────
 const SleepStoriesComponent: React.FC = () => {
     const [showEditor, setShowEditor] = useState(false);
+    const [showBulk, setShowBulk] = useState(false);
     const [editingId, setEditingId] = useState<string | undefined>(undefined);
     const [stories, setStories] = useState<SleepStory[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
     useEffect(() => {
-        if (!showEditor) fetchStories();
-    }, [showEditor]);
+        if (!showEditor && !showBulk) fetchStories();
+    }, [showEditor, showBulk]);
 
     const fetchStories = async () => {
         setLoading(true);
@@ -312,6 +314,10 @@ const SleepStoriesComponent: React.FC = () => {
             alert(err.response?.data?.message ?? 'Failed to delete sleep story.');
         }
     };
+
+    if (showBulk) {
+        return <BulkMediaUpload kind="sleep-story" onDone={() => setShowBulk(false)} />;
+    }
 
     // ── Editor view ──
     if (showEditor) {
@@ -358,12 +364,17 @@ const SleepStoriesComponent: React.FC = () => {
                             <p className="text-gray-500">Manage bedtime audio stories</p>
                         </div>
                     </div>
-                    <Button
-                        className="bg-gradient-to-r from-indigo-500 to-purple-500 text-white px-6 py-3 rounded-xl hover:from-indigo-600 hover:to-purple-600 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
-                        onClick={() => { setEditingId(undefined); setShowEditor(true); }}
-                    >
-                        <Plus className="w-5 h-5 mr-2" /> Add New Story
-                    </Button>
+                    <div className="flex flex-wrap gap-3">
+                        <Button variant="outline" className="px-6 py-3 rounded-xl" onClick={() => setShowBulk(true)}>
+                            <FolderUp className="w-5 h-5 mr-2" /> Bulk Upload
+                        </Button>
+                        <Button
+                            className="bg-gradient-to-r from-indigo-500 to-purple-500 text-white px-6 py-3 rounded-xl hover:from-indigo-600 hover:to-purple-600 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
+                            onClick={() => { setEditingId(undefined); setShowEditor(true); }}
+                        >
+                            <Plus className="w-5 h-5 mr-2" /> Add New Story
+                        </Button>
+                    </div>
                 </div>
 
                 {error && (

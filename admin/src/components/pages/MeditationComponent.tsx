@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Music, Plus, Loader2, AlertCircle, Edit, Trash2, ArrowLeft, Volume2, Tag } from 'lucide-react';
+import { Music, Plus, Loader2, AlertCircle, Edit, Trash2, ArrowLeft, Volume2, Tag, FolderUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import BulkMediaUpload from './BulkMediaUpload';
 import api from '@/lib/axios';
 import MeditationEditor from './MeditationEditor';
 
@@ -21,16 +22,17 @@ interface ApiResponse {
 
 const MeditationComponent: React.FC = () => {
     const [showEditor, setShowEditor] = useState(false);
+    const [showBulk, setShowBulk] = useState(false);
     const [editingMeditationId, setEditingMeditationId] = useState<string | undefined>(undefined);
     const [meditations, setMeditations] = useState<Meditation[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string>('');
 
     useEffect(() => {
-        if (!showEditor) {
+        if (!showEditor && !showBulk) {
             fetchMeditations();
         }
-    }, [showEditor]);
+    }, [showEditor, showBulk]);
 
     const fetchMeditations = async () => {
         setLoading(true);
@@ -87,6 +89,10 @@ const MeditationComponent: React.FC = () => {
         setEditingMeditationId(undefined);
         fetchMeditations();
     };
+
+    if (showBulk) {
+        return <BulkMediaUpload kind="meditation" onDone={() => setShowBulk(false)} />;
+    }
 
     // If editor is open, show full-page editor with back button
     if (showEditor) {
@@ -147,13 +153,19 @@ const MeditationComponent: React.FC = () => {
                         </div>
                     </div>
 
-                    <Button
-                        className="bg-gradient-to-r from-purple-500 to-pink-500 text-white px-6 py-3 rounded-xl hover:from-purple-600 hover:to-pink-600 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
-                        onClick={handleAddNew}
-                    >
-                        <Plus className="w-5 h-5 mr-2" />
-                        Add New Meditation
-                    </Button>
+                    <div className="flex flex-wrap gap-3">
+                        <Button variant="outline" className="px-6 py-3 rounded-xl" onClick={() => setShowBulk(true)}>
+                            <FolderUp className="w-5 h-5 mr-2" />
+                            Bulk Upload
+                        </Button>
+                        <Button
+                            className="bg-gradient-to-r from-purple-500 to-pink-500 text-white px-6 py-3 rounded-xl hover:from-purple-600 hover:to-pink-600 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
+                            onClick={handleAddNew}
+                        >
+                            <Plus className="w-5 h-5 mr-2" />
+                            Add New Meditation
+                        </Button>
+                    </div>
                 </div>
 
                 {error && (

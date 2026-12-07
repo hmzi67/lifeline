@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
     Waves, Plus, Loader2, AlertCircle, Edit, Trash2,
-    ArrowLeft, Volume2, Tag, Clock, CheckCircle, XCircle,
+    ArrowLeft, Volume2, Tag, Clock, CheckCircle, XCircle, FolderUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import BulkMediaUpload from './BulkMediaUpload';
 import api from '@/lib/axios';
 import { MediaUploadField } from '@/components/shared/MediaUploadField';
 
@@ -262,14 +263,15 @@ const SleepSoundEditor: React.FC<EditorProps> = ({ soundId, onSave, onCancel }) 
 // ── List ──────────────────────────────────────────────────────────────────────
 const SleepSoundsComponent: React.FC = () => {
     const [showEditor, setShowEditor] = useState(false);
+    const [showBulk, setShowBulk] = useState(false);
     const [editingId, setEditingId] = useState<string | undefined>(undefined);
     const [sounds, setSounds] = useState<SleepSound[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
     useEffect(() => {
-        if (!showEditor) fetchSounds();
-    }, [showEditor]);
+        if (!showEditor && !showBulk) fetchSounds();
+    }, [showEditor, showBulk]);
 
     const fetchSounds = async () => {
         setLoading(true);
@@ -295,6 +297,10 @@ const SleepSoundsComponent: React.FC = () => {
             alert(err.response?.data?.message ?? 'Failed to delete sleep sound.');
         }
     };
+
+    if (showBulk) {
+        return <BulkMediaUpload kind="sleep-sound" onDone={() => setShowBulk(false)} />;
+    }
 
     // ── Editor view ──
     if (showEditor) {
@@ -340,12 +346,17 @@ const SleepSoundsComponent: React.FC = () => {
                             <p className="text-gray-500">Manage ambient sleep sounds</p>
                         </div>
                     </div>
-                    <Button
-                        className="bg-gradient-to-r from-teal-500 to-cyan-500 text-white px-6 py-3 rounded-xl hover:from-teal-600 hover:to-cyan-600 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
-                        onClick={() => { setEditingId(undefined); setShowEditor(true); }}
-                    >
-                        <Plus className="w-5 h-5 mr-2" /> Add New Sound
-                    </Button>
+                    <div className="flex flex-wrap gap-3">
+                        <Button variant="outline" className="px-6 py-3 rounded-xl" onClick={() => setShowBulk(true)}>
+                            <FolderUp className="w-5 h-5 mr-2" /> Bulk Upload
+                        </Button>
+                        <Button
+                            className="bg-gradient-to-r from-teal-500 to-cyan-500 text-white px-6 py-3 rounded-xl hover:from-teal-600 hover:to-cyan-600 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
+                            onClick={() => { setEditingId(undefined); setShowEditor(true); }}
+                        >
+                            <Plus className="w-5 h-5 mr-2" /> Add New Sound
+                        </Button>
+                    </div>
                 </div>
 
                 {error && (

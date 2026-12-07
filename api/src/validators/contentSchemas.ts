@@ -80,8 +80,10 @@ export const exercisePlanWeekBody = z.object({ planId: id, weekNumber: numeric }
 
 export const mealTypeBody = z.object({ name: text(100) });
 
+// Name, title, author and category limits match their database columns, so a value that is
+// too long gets a 400 with a message instead of a failed insert (500).
 export const meditationBody = z.object({
-  name: text(200),
+  name: text(100),
   type: text(50),
   soundUrl: url,
   durationMinutes: numeric,
@@ -98,22 +100,22 @@ export const meditationSessionBody = z.object({
 });
 
 export const sleepSoundBody = z.object({
-  name: text(200),
+  name: text(150),
   description: text(5000),
   image: url,
   soundUrl: url,
-  category: text(100),
+  category: text(50),
   duration: numeric,
   isActive: flag,
 });
 
 export const sleepStoryBody = z.object({
-  title: text(200),
-  author: text(200),
+  title: text(150),
+  author: text(100),
   description: text(5000),
   image: url,
   audioUrl: url,
-  category: text(100),
+  category: text(50),
   duration: numeric,
   isActive: flag,
 });

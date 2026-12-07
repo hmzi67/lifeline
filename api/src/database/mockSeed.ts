@@ -311,15 +311,17 @@ async function seedDietPlanMeals(dayIds: string[], mealTypeMap: Record<string, s
 
 async function seedMeditations() {
   log('13 / Meditations');
+  // Named and typed like the real tracks (track title, its group folder as the type), so the
+  // admin's bulk upload gives these rows their real files instead of adding new ones beside them.
   const defs = [
-    { name: 'Morning Mindfulness',       type: 'mindfulness',   description: 'Start your day with clarity and focused intention',        image: 'https://example.com/morning.jpg',    soundUrl: 'https://example.com/morning-mindfulness.mp3' },
-    { name: 'Deep Sleep Relaxation',     type: 'sleep',         description: 'Drift into a peaceful, restful deep sleep',                image: 'https://example.com/sleep.jpg',      soundUrl: 'https://example.com/deep-sleep.mp3'          },
-    { name: '4-7-8 Breathing Technique', type: 'breathing',     description: 'Reduce anxiety and stress via controlled breathing',       image: 'https://example.com/breathing.jpg',  soundUrl: 'https://example.com/478-breathing.mp3'       },
-    { name: 'Body Scan Meditation',      type: 'body_scan',     description: 'Full body awareness with progressive muscle relaxation',   image: 'https://example.com/bodyscan.jpg',   soundUrl: 'https://example.com/body-scan.mp3'           },
-    { name: 'Stress Relief Meditation',  type: 'stress_relief', description: 'Release daily stress and cultivate lasting inner peace',   image: 'https://example.com/stress.jpg',     soundUrl: 'https://example.com/stress-relief.mp3'       },
-    { name: 'Evening Gratitude',          type: 'mindfulness',   description: 'Close the day with gratitude and calm reflection',         image: 'https://example.com/evening-gratitude.jpg', soundUrl: 'https://example.com/evening-gratitude.mp3' },
-    { name: 'Focus Reset',                type: 'mindfulness',   description: 'Short reset to improve concentration and mental clarity',  image: 'https://example.com/focus-reset.jpg',      soundUrl: 'https://example.com/focus-reset.mp3'        },
-    { name: 'Sleepy Breathing',           type: 'sleep',         description: 'Gentle breathing audio to unwind before bed',              image: 'https://example.com/sleepy-breathing.jpg', soundUrl: 'https://example.com/sleepy-breathing.mp3'   },
+    { name: 'A Mindful Start to Your Morning', type: 'Morning Mindfulness',  description: 'Start your day with clarity and focused intention',        image: 'https://example.com/morning.jpg',    soundUrl: 'https://example.com/morning-mindfulness.mp3' },
+    { name: 'Drift Into Deep Sleep',     type: 'Deep Sleep Relaxation',  description: 'Drift into a peaceful, restful deep sleep',                image: 'https://example.com/sleep.jpg',      soundUrl: 'https://example.com/deep-sleep.mp3'          },
+    { name: '4-7-8 Breathing Technique 1', type: '4-7-8 Breathing Technique',  description: 'Reduce anxiety and stress via controlled breathing',       image: 'https://example.com/breathing.jpg',  soundUrl: 'https://example.com/478-breathing.mp3'       },
+    { name: 'Full Body Relaxation',      type: 'Body Scan Meditation',  description: 'Full body awareness with progressive muscle relaxation',   image: 'https://example.com/bodyscan.jpg',   soundUrl: 'https://example.com/body-scan.mp3'           },
+    { name: 'Stress Release Pause',      type: 'Stress Relief', description: 'Release daily stress and cultivate lasting inner peace',   image: 'https://example.com/stress.jpg',     soundUrl: 'https://example.com/stress-relief.mp3'       },
+    { name: 'A Moment of Gratitude',      type: 'Evening Gratitude',  description: 'Close the day with gratitude and calm reflection',         image: 'https://example.com/evening-gratitude.jpg', soundUrl: 'https://example.com/evening-gratitude.mp3' },
+    { name: 'Return to the Present',      type: 'Focus Reset',  description: 'Short reset to improve concentration and mental clarity',  image: 'https://example.com/focus-reset.jpg',      soundUrl: 'https://example.com/focus-reset.mp3'        },
+    { name: 'Sleepy Breathing',           type: 'Breathing',  description: 'Gentle breathing audio to unwind before bed',              image: 'https://example.com/sleepy-breathing.jpg', soundUrl: 'https://example.com/sleepy-breathing.mp3'   },
   ];
 
   const created = [];

@@ -425,16 +425,21 @@ async function seedChallenges(dietPlanIds: string[], exerciseIds: string[]) {
 }
 
 async function seedMeditationAndSleep() {
+  // Named and typed like the real tracks (track title, its group folder as the type), so the
+  // admin's bulk upload gives these rows their real files instead of adding new ones beside them.
+  // Rows that exist already are left alone: the seed must never put its example.com media back
+  // over uploaded files.
   const meditations = [
-    ['Morning Focus Reset', 'mindfulness', 'A crisp 8-minute practice for starting the day with clarity.'],
-    ['Post Workout Breath Down', 'breathing', 'Slow breathing to bring heart rate down after training.'],
-    ['Evening Body Scan', 'sleep', 'A calm guided scan for releasing tension before bed.'],
-    ['Confidence Visualization', 'mindfulness', 'A short visualization session for consistency and motivation.'],
-    ['Stress Release Pause', 'stress_relief', 'A practical midday reset for anxious or overloaded moments.'],
+    ['Be Present, Begin Again', 'Morning Mindfulness', 'A crisp 8-minute practice for starting the day with clarity.'],
+    ['Slow Down and Recover', 'Post Workout Breath Down', 'Slow breathing to bring heart rate down after training.'],
+    ['Let Go of the Day', 'Evening Body Scan', 'A calm guided scan for releasing tension before bed.'],
+    ['Believe in Yourself', 'Confidence Visualization', 'A short visualization session for consistency and motivation.'],
+    ['Stress Release Pause', 'Stress Relief', 'A practical midday reset for anxious or overloaded moments.'],
   ] as const;
 
   for (let i = 0; i < meditations.length; i++) {
     const [name, type, description] = meditations[i];
+    if (await prisma.meditation.findFirst({ where: { name } })) continue;
     const data = {
       name,
       type,
@@ -442,12 +447,8 @@ async function seedMeditationAndSleep() {
       image: image(i % 2 === 0 ? 'photo-1506126613408-eca07ce68773' : 'photo-1499209974431-9dddcece7f88'),
       soundUrl: audio(name.toLowerCase().replace(/[^a-z0-9]+/g, '-')),
     };
-    const existing = await prisma.meditation.findFirst({ where: { name } });
-    const meditation = existing
-      ? await prisma.meditation.update({ where: { id: existing.id }, data })
-      : await prisma.meditation.create({ data });
+    const meditation = await prisma.meditation.create({ data });
 
-    await prisma.meditationSession.deleteMany({ where: { meditationId: meditation.id } });
     for (const durationMinutes of [5, 10, 15, 20]) {
       await prisma.meditationSession.create({
         data: {
@@ -479,9 +480,9 @@ async function seedMeditationAndSleep() {
       image: image('photo-1500530855697-b586d89ba3ee'),
       audioUrl: audio(title.toLowerCase().replace(/[^a-z0-9]+/g, '-')),
     };
+    // Create only: an existing story may have its real files by now.
     const existing = await prisma.sleepStory.findFirst({ where: { title } });
-    if (existing) await prisma.sleepStory.update({ where: { id: existing.id }, data });
-    else await prisma.sleepStory.create({ data });
+    if (!existing) await prisma.sleepStory.create({ data });
   }
 
   const sleepSounds = [
@@ -501,9 +502,9 @@ async function seedMeditationAndSleep() {
       image: image('photo-1470770903676-69b98201ea1c'),
       soundUrl: audio(name.toLowerCase().replace(/[^a-z0-9]+/g, '-')),
     };
+    // Create only: an existing sound may have its real files by now.
     const existing = await prisma.sleepSound.findFirst({ where: { name } });
-    if (existing) await prisma.sleepSound.update({ where: { id: existing.id }, data });
-    else await prisma.sleepSound.create({ data });
+    if (!existing) await prisma.sleepSound.create({ data });
   }
 }
 

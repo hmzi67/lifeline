@@ -3,6 +3,7 @@ import { Save, X, Music, Image as ImageIcon, FileText, Tag, Volume2, Clock } fro
 import { Button } from '@/components/ui/button';
 import api from '@/lib/axios';
 import { MediaUploadField } from '@/components/shared/MediaUploadField';
+import { MEDITATION_TYPES, canonicalMeditationType } from '@/lib/meditationTypes';
 
 interface MeditationFormData {
     name: string;
@@ -19,29 +20,6 @@ interface MeditationEditorProps {
     onSave?: () => void;
     onCancel?: () => void;
 }
-
-const MEDITATION_TYPES = [
-    'Guided',
-    'Breathing',
-    'Mindfulness',
-    'Sleep',
-    'Body Scan',
-    'Visualization',
-    'Mantra',
-    'Walking',
-    'Loving-Kindness',
-    'Yoga Nidra',
-    'Chakra',
-    'Zen',
-    'Transcendental',
-    'Progressive Relaxation',
-    'Sound Bath',
-    'Gratitude',
-    'Focus & Productivity',
-    'Anxiety Relief',
-    'Morning Energy',
-    'Other'
-];
 
 const MeditationEditor: React.FC<MeditationEditorProps> = ({ meditationId, onSave, onCancel }) => {
     const [formData, setFormData] = useState<MeditationFormData>({
@@ -71,7 +49,8 @@ const MeditationEditor: React.FC<MeditationEditorProps> = ({ meditationId, onSav
                 const meditation = response.data.data;
                 setFormData({
                     name: meditation.name || '',
-                    type: meditation.type || '',
+                    // An older spelling ("breathing") shows, and is saved, as the list's ("Breathing").
+                    type: canonicalMeditationType(meditation.type || ''),
                     description: meditation.description || '',
                     image: meditation.image || '',
                     soundUrl: meditation.soundUrl || '',
@@ -203,6 +182,10 @@ const MeditationEditor: React.FC<MeditationEditorProps> = ({ meditationId, onSav
                         required
                     >
                         <option value="">Select a type</option>
+                        {/* Bulk uploads use the group folder's name as the type; keep it selectable. */}
+                        {formData.type && !MEDITATION_TYPES.includes(formData.type) && (
+                            <option value={formData.type}>{formData.type}</option>
+                        )}
                         {MEDITATION_TYPES.map(type => (
                             <option key={type} value={type}>{type}</option>
                         ))}

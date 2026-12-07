@@ -118,7 +118,12 @@ const shrinkImage = async (file: File): Promise<File> => {
     }
 };
 
-export const uploadFile = async (file: File, endpoint: string = '/uploads'): Promise<string> => {
+/** `onProgress` gets the share of the file sent so far, 0 to 1. */
+export const uploadFile = async (
+    file: File,
+    endpoint: string = '/uploads',
+    onProgress?: (fraction: number) => void,
+): Promise<string> => {
     const formData = new FormData();
     formData.append('file', await shrinkImage(file));
 
@@ -127,6 +132,9 @@ export const uploadFile = async (file: File, endpoint: string = '/uploads'): Pro
             headers: {
                 'Content-Type': 'multipart/form-data',
             },
+            onUploadProgress: onProgress
+                ? (event) => { if (event.total) onProgress(Math.min(1, event.loaded / event.total)); }
+                : undefined,
         });
         const url = response.data?.data?.url;
         if (!url) throw new Error('The upload finished but no file address came back.');
