@@ -1,8 +1,6 @@
 import { prisma } from '../config/database.js';
 import { Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
-import { config } from '../config/index.js';
 import { pageSize } from '../utils/pagination.js';
 
 // Helper function to get userId from token
@@ -56,7 +54,7 @@ export const createSleepLog = async (req: Request, res: Response) => {
       });
     }
 
-    const { date, timeStart, timeEnd, durationMinutes, sleepQuality } = req.body;
+    const { date, timeStart, timeEnd, sleepQuality } = req.body;
 
     // Validate required fields
     if (!date || !timeStart || !timeEnd) {
@@ -233,7 +231,7 @@ export const updateSleepLog = async (req: Request, res: Response) => {
     }
 
     const { id } = req.params;
-    const { date, timeStart, timeEnd, durationMinutes, sleepQuality } = req.body;
+    const { date, timeStart, timeEnd, sleepQuality } = req.body;
 
     // Check if the sleep log exists and belongs to the user
     const existingLog = await prisma.sleepLog.findFirst({

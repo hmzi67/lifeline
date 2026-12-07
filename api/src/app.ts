@@ -17,7 +17,6 @@ import {
 import { appleAuthCallback } from './controllers/authController.js';
 import authRoute from './routes/authRoute.js';
 import questionnaireRoutes from './routes/questionnaireRoutes.js';
-// @ts-ignore - The compiler couldn't find the bundled type declarations for this package on your server
 import { PrismaSessionStore } from '@quixo3/prisma-session-store';
 import { handleStripeWebhook } from './controllers/paymentController.js';
 import { serveUploads } from './middleware/upload.js';

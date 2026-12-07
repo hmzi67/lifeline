@@ -1,8 +1,6 @@
 import { prisma } from '../config/database.js';
 import { Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
-import { config } from '../config/index.js';
 import { canSee, isAdminViewer, listedDietPlans } from '../utils/contentStatus.js';
 import { toKg, toMeters } from '../utils/bodyUnits.js';
 import { bmiBandOf } from '../utils/bmiBand.js';
@@ -375,7 +373,7 @@ export const getDietPlanById = async (req: Request, res: Response): Promise<void
 };
 
 // Create new diet plan
-export const createDietPlan = async (req: Request<{}, {}, CreateDietPlanBody>, res: Response): Promise<void> => {
+export const createDietPlan = async (req: Request<Record<string, never>, unknown, CreateDietPlanBody>, res: Response): Promise<void> => {
   try {
     const { name, calories, duration, description, image, cuisineName, gender } = req.body;
 
@@ -436,7 +434,7 @@ export const createDietPlan = async (req: Request<{}, {}, CreateDietPlanBody>, r
 };
 
 // Update diet plan
-export const updateDietPlan = async (req: Request<{ id: string }, {}, UpdateDietPlanBody>, res: Response): Promise<void> => {
+export const updateDietPlan = async (req: Request<{ id: string }, unknown, UpdateDietPlanBody>, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { name, calories, duration, description, image, cuisineName, gender } = req.body;
@@ -571,7 +569,7 @@ export const deleteDietPlan = async (req: Request<{ id: string }>, res: Response
 };
 
 // Search diet plans
-export const searchDietPlans = async (req: Request<{}, {}, {}, DietPlanQuery>, res: Response): Promise<void> => {
+export const searchDietPlans = async (req: Request<Record<string, never>, unknown, unknown, DietPlanQuery>, res: Response): Promise<void> => {
   try {
     const { query, calories, duration } = req.query;
 

@@ -1,9 +1,7 @@
 import { prisma } from '../config/database.js';
 import { Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { getMediaCategory } from '../middleware/upload.js';
-import { config } from '../config/index.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
 import { dosesPerDay, parseDoseTimes } from '../utils/medicationDoses.js';
 

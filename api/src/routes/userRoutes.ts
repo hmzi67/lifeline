@@ -18,7 +18,7 @@ import {
 } from '../controllers/userController.js';
 import authenticate from '../middleware/authenticate.js';
 import authorize from '../middleware/authorize.js';
-import { imageUpload, mediaUpload, getMediaCategory } from '../middleware/upload.js';
+import { imageUpload, mediaUpload } from '../middleware/upload.js';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { validateBody } from '../middleware/validateRequest.js';
 import { adminUserBody, deleteAccountBody, ownProfileBody, pushTokenBody, userSettingsBody } from '../validators/accountSchemas.js';

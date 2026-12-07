@@ -356,7 +356,7 @@ const joinedChallengeIds = async (viewer: Viewer, challengeIds: string[]): Promi
 
 // Get all challenges
 export const getAllChallenges = async (
-  req: Request<{}, {}, {}, PaginationQuery>,
+  req: Request<Record<string, never>, unknown, unknown, PaginationQuery>,
   res: Response
 ): Promise<void> => {
   try {
@@ -438,7 +438,7 @@ export const getChallengeById = async (
 
 // Create challenge
 export const createChallenge = async (
-  req: Request<{}, {}, ChallengeInput>,
+  req: Request<Record<string, never>, unknown, ChallengeInput>,
   res: Response
 ): Promise<void> => {
   try {
@@ -463,7 +463,7 @@ export const createChallenge = async (
 
 // Update challenge
 export const updateChallenge = async (
-  req: Request<{ id: string }, {}, Partial<ChallengeInput>>,
+  req: Request<{ id: string }, unknown, Partial<ChallengeInput>>,
   res: Response
 ): Promise<void> => {
   try {

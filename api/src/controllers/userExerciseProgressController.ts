@@ -58,7 +58,7 @@ export const getUserExerciseProgress = async (
 };
 
 export const completeUserExerciseProgress = async (
-  req: Request<{}, {}, CompleteExerciseBody>,
+  req: Request<Record<string, never>, unknown, CompleteExerciseBody>,
   res: Response,
 ): Promise<void> => {
   try {

@@ -138,7 +138,7 @@ export const getExerciseById = async (req: Request, res: Response): Promise<void
 };
 
 // Create new exercise
-export const createExercise = async (req: Request<{}, {}, CreateExerciseBody>, res: Response): Promise<void> => {
+export const createExercise = async (req: Request<Record<string, never>, unknown, CreateExerciseBody>, res: Response): Promise<void> => {
   try {
     const { name, purpose, description, image, duration, videoUrl, difficulty, met: rawMet } = req.body;
 
@@ -183,7 +183,7 @@ export const createExercise = async (req: Request<{}, {}, CreateExerciseBody>, r
 };
 
 // Update exercise
-export const updateExercise = async (req: Request<{ id: string }, {}, UpdateExerciseBody>, res: Response): Promise<void> => {
+export const updateExercise = async (req: Request<{ id: string }, unknown, UpdateExerciseBody>, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { name, purpose, description, image, duration, videoUrl, difficulty, met: rawMet } = req.body;
@@ -273,7 +273,7 @@ export const deleteExercise = async (req: Request<{ id: string }>, res: Response
 };
 
 // Search exercises
-export const searchExercises = async (req: Request<{}, {}, {}, ExerciseQuery>, res: Response): Promise<void> => {
+export const searchExercises = async (req: Request<Record<string, never>, unknown, unknown, ExerciseQuery>, res: Response): Promise<void> => {
   try {
     const { query, purpose, duration } = req.query;
 

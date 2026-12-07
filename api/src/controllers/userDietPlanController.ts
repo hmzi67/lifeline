@@ -148,7 +148,7 @@ export const getUserDietPlanById = async (req: Request<{ id: string }>, res: Res
 };
 
 // Assign diet plan to user
-export const assignDietPlanToUser = async (req: Request<{}, {}, AssignDietPlanBody>, res: Response): Promise<void> => {
+export const assignDietPlanToUser = async (req: Request<Record<string, never>, unknown, AssignDietPlanBody>, res: Response): Promise<void> => {
   try {
     const { userId, dietId } = req.body;
 
@@ -243,7 +243,7 @@ export const assignDietPlanToUser = async (req: Request<{}, {}, AssignDietPlanBo
 };
 
 // Update user diet plan assignment
-export const updateUserDietPlan = async (req: Request<{ id: string }, {}, UpdateUserDietPlanBody>, res: Response): Promise<void> => {
+export const updateUserDietPlan = async (req: Request<{ id: string }, unknown, UpdateUserDietPlanBody>, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { userId, dietId } = req.body;

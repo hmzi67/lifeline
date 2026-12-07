@@ -17,7 +17,7 @@ interface CreateWaterIntakeBody {
   notes?: string | null;
 }
 
-interface UpdateWaterIntakeBody extends Partial<CreateWaterIntakeBody> {}
+type UpdateWaterIntakeBody = Partial<CreateWaterIntakeBody>;
 
 interface PaginationQuery {
   page?: string;  // number as string

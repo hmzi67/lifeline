@@ -52,11 +52,6 @@ export const compactPicture = async (data: Buffer, fallback: 'image/png' | 'imag
   }
 };
 
-const savePicture = async (data: Buffer, fallback: 'image/png' | 'image/jpeg') => {
-  const picture = await compactPicture(data, fallback);
-  return saveUpload(picture.data, picture.mimeType);
-};
-
 /** Whether each picture is checked against what it should show (AI_IMAGE_CHECK=off turns it off). */
 const checkPictures = () => !/^(off|false|0|no)$/i.test(process.env.AI_IMAGE_CHECK ?? '');
 

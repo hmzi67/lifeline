@@ -4,20 +4,12 @@ import { z } from 'zod';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { adjustmentNeedsReset, reviewTargetAdjustmentSafely } from '../utils/targetAdjustment.js';
 
-interface AuthRequest extends Request {
-  user?: {
-    id: string;
-    email: string;
-    roleId?: string;
-  };
-}
-
 // Validation schemas with arrays for multi-value fields
 // Same rule as the app's onboarding: users must be 18 to 75 years old.
 export const MIN_AGE = 18;
 export const MAX_AGE = 75;
 export const ageOn = (dateOfBirth: Date, today = new Date()) => {
-  let age = today.getUTCFullYear() - dateOfBirth.getUTCFullYear();
+  const age = today.getUTCFullYear() - dateOfBirth.getUTCFullYear();
   const birthdayPassed =
     today.getUTCMonth() > dateOfBirth.getUTCMonth() ||
     (today.getUTCMonth() === dateOfBirth.getUTCMonth() && today.getUTCDate() >= dateOfBirth.getUTCDate());

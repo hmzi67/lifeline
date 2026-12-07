@@ -85,7 +85,7 @@ const errorHandler = (
     err: Error | CustomError,
     req: Request,
     res: Response,
-    next: NextFunction
+    _next: NextFunction
 ) => {
     let error = { ...err } as CustomError;
     error.message = err.message;

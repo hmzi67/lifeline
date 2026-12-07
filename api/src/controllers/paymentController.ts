@@ -41,26 +41,10 @@ const confirmSubscriptionSchema = z.object({
   subscriptionId: z.string().min(1, 'Subscription ID is required'),
 });
 
-const getSubscriptionPaymentIntent = (subscription: Stripe.Subscription): Stripe.PaymentIntent | null => {
-  const invoice = (subscription as any).latest_invoice;
-  const paymentIntent = invoice?.payment_intent;
-  if (!paymentIntent || typeof paymentIntent === 'string') return null;
-  return paymentIntent as Stripe.PaymentIntent;
-};
-
 const addMonths = (date: Date, months: number): Date => {
   const result = new Date(date);
   result.setUTCMonth(result.getUTCMonth() + months);
   return result;
-};
-
-const getSubscriptionClientSecret = (subscription: Stripe.Subscription): string | null => {
-  const invoice = (subscription as any).latest_invoice;
-  const confirmationSecret = invoice?.confirmation_secret;
-  const paymentIntent = getSubscriptionPaymentIntent(subscription);
-
-  if (confirmationSecret?.client_secret) return confirmationSecret.client_secret;
-  return paymentIntent?.client_secret || null;
 };
 
 const getCurrentPeriodEnd = (subscription: Stripe.Subscription): Date | null => {

@@ -150,7 +150,7 @@ export const getUserExerciseById = async (req: Request<{ id: string }>, res: Res
 };
 
 // Assign exercise to user
-export const assignExerciseToUser = async (req: Request<{}, {}, AssignExerciseBody>, res: Response): Promise<void> => {
+export const assignExerciseToUser = async (req: Request<Record<string, never>, unknown, AssignExerciseBody>, res: Response): Promise<void> => {
   try {
     const { userId, exerciseId } = req.body;
 
@@ -245,7 +245,7 @@ export const assignExerciseToUser = async (req: Request<{}, {}, AssignExerciseBo
 };
 
 // Update user exercise assignment
-export const updateUserExercise = async (req: Request<{ id: string }, {}, UpdateUserExerciseBody>, res: Response): Promise<void> => {
+export const updateUserExercise = async (req: Request<{ id: string }, unknown, UpdateUserExerciseBody>, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
     const { userId, exerciseId } = req.body;

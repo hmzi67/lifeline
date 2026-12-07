@@ -1,10 +1,8 @@
 import { prisma } from '../config/database.js';
 import bcrypt from 'bcryptjs';
 import { Request, Response } from 'express';
-import jwt from 'jsonwebtoken';
 import { verifyAccessToken } from '../utils/accessToken.js';
 import { getMediaCategory } from '../middleware/upload.js';
-import { config } from '../config/index.js';
 import { deleteUserAndData } from '../services/accountDeletionService.js';
 import { AuthenticatedRequest } from '../types/middlewareTypes.js';
 import { isSuspended } from '../utils/accountAccess.js';
@@ -596,7 +594,7 @@ export const updateUser = async (req: Request, res: Response) => {
       'roleId',
     ];
 
-    let data: any = {};
+    const data: any = {};
     for (const key of allowedFields) {
       if (req.body[key] !== undefined && req.body[key] !== null && req.body[key] !== '') {
         data[key] = req.body[key];
@@ -822,7 +820,7 @@ export const createUser = async (req: Request, res: Response) => {
       'roleId',
     ];
 
-    let data: any = {};
+    const data: any = {};
     for (const key of allowedFields) {
       if (req.body[key] !== undefined && req.body[key] !== null && req.body[key] !== '') {
         data[key] = req.body[key];

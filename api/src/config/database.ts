@@ -1,6 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { logger } from '../utils/logger.js';
-import {NextFunction, Request, Response} from "express";
+import {Request, Response} from "express";
 
 
 // The one Prisma client for the whole API: import this rather than constructing another,
@@ -33,7 +33,7 @@ export const disconnectDatabase = async (): Promise<void> => {
   }
 };
 
-export const healthCheck = async (req: Request, res: Response, next: NextFunction) => {
+export const healthCheck = async (req: Request, res: Response) => {
   try {
     // Check database connection
     await prisma.$queryRaw`SELECT 1`;
@@ -50,7 +50,7 @@ export const healthCheck = async (req: Request, res: Response, next: NextFunctio
     };
 
     res.status(200).json(healthStatus);
-  } catch (error) {
+  } catch {
     const healthStatus = {
       status: 'unhealthy',
       apiContract: API_CONTRACT_VERSION,
