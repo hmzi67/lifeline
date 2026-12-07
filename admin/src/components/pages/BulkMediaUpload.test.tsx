@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import BulkMediaUpload from './BulkMediaUpload';
+import { useBulkUploadStore } from '@/store/useBulkUploadStore';
+import { BulkUploadProgressCard } from '@/components/shared/BulkUploadProgressCard';
 
 const { api, uploadFile } = vi.hoisted(() => ({
-    api: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
+    api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
     uploadFile: vi.fn(),
 }));
 vi.mock('@/lib/axios', () => ({ default: api }));
@@ -38,6 +40,7 @@ const rowFor = (title: string) =>
 
 beforeEach(() => {
     vi.clearAllMocks();
+    useBulkUploadStore.setState({ run: null, viewing: null, openRequest: null });
     api.get.mockResolvedValue({ data: { success: true, data: [{ id: 's1', title: 'Ocean Lanterns', image: 'https://x/old.png', audioUrl: 'https://example.com/a.mp3' }], total: 1 } });
     api.post.mockResolvedValue({ data: { success: true } });
     api.put.mockResolvedValue({ data: { success: true } });
@@ -189,5 +192,118 @@ describe('BulkMediaUpload', () => {
         expect(api.post).toHaveBeenCalledWith('/meditations', expect.objectContaining({
             name: 'Sleepy Breathing', type: 'Mindfulness',
         }));
+    });
+});
+
+describe('BulkMediaUpload: choosing, duplicates and leaving the page', () => {
+    it('selects all, none, only updates or only new rows', async () => {
+        render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} />);
+        await screen.findByTestId('bulk-folder-input');
+        pickFolder(SLEEP_STORIES.slice(0, 4));
+        const select = within(screen.getByTestId('bulk-select'));
+        const ticked = (title: string) => (within(rowFor(title)).getByRole('checkbox') as HTMLInputElement).checked;
+
+        fireEvent.click(select.getByRole('button', { name: 'Updates only' }));
+        expect([ticked('Ocean Lanterns'), ticked('Moon Harbour')]).toEqual([true, false]);
+        expect(screen.getByRole('button', { name: /Upload 1 sleep story/ })).toBeTruthy();
+
+        fireEvent.click(select.getByRole('button', { name: 'New only' }));
+        expect([ticked('Ocean Lanterns'), ticked('Moon Harbour')]).toEqual([false, true]);
+
+        fireEvent.click(select.getByRole('button', { name: 'None' }));
+        expect([ticked('Ocean Lanterns'), ticked('Moon Harbour')]).toEqual([false, false]);
+        expect((screen.getByRole('button', { name: /Upload 0 sleep stories/ }) as HTMLButtonElement).disabled).toBe(true);
+
+        fireEvent.click(select.getByRole('button', { name: 'All' }));
+        expect([ticked('Ocean Lanterns'), ticked('Moon Harbour')]).toEqual([true, true]);
+    });
+
+    it('offers to remove the extra copies of a name, keeping the oldest', async () => {
+        api.get.mockResolvedValue({ data: { data: [
+            { id: 'c1', title: 'Ocean Lanterns' }, { id: 'c3', title: 'Ocean Lanterns' }, { id: 'c2', title: 'ocean lanterns' },
+            { id: 'c4', title: 'Moon Harbour' },
+        ], total: 4 } });
+        api.delete.mockResolvedValue({ data: { success: true } });
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} />);
+
+        const notice = within(await screen.findByTestId('bulk-duplicates'));
+        expect(notice.getByText(/Ocean Lanterns ×3/)).toBeTruthy();
+        api.get.mockResolvedValue({ data: { data: [{ id: 'c1', title: 'Ocean Lanterns' }, { id: 'c4', title: 'Moon Harbour' }], total: 2 } });
+        fireEvent.click(notice.getByRole('button', { name: /Remove 2 extra copies/ }));
+
+        await waitFor(() => expect(screen.getByTestId('bulk-clean-result').textContent).toBe('Removed 2 extra copies.'));
+        expect(confirm).toHaveBeenCalled();
+        expect(api.delete.mock.calls.map(([url]: [string]) => url)).toEqual(['/sleep-stories/c3', '/sleep-stories/c2']);
+        expect(screen.queryByRole('button', { name: /extra cop/ })).toBeNull();
+        confirm.mockRestore();
+    });
+
+    it('updates instead of adding when the item appeared since the preview', async () => {
+        render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} />);
+        await screen.findByTestId('bulk-folder-input');
+        pickFolder(SLEEP_STORIES.slice(2, 4));
+        expect(within(rowFor('Moon Harbour')).getByText('Add new')).toBeTruthy();
+
+        // Another upload added it meanwhile.
+        api.get.mockResolvedValue({ data: { data: [{ id: 's9', title: 'Moon Harbour' }], total: 1 } });
+        fireEvent.click(screen.getByRole('button', { name: /Upload 1 sleep story/ }));
+
+        await waitFor(() => expect(screen.getByTestId('bulk-result').textContent).toBe('1 of 1 saved.'));
+        expect(api.post).not.toHaveBeenCalled();
+        expect(api.put).toHaveBeenCalledWith('/sleep-stories/s9', expect.objectContaining({ audioUrl: expect.stringContaining('Moon Harbour.mp3') }));
+        expect(within(rowFor('Moon Harbour')).getByText('Updated (it had been added already)')).toBeTruthy();
+    });
+
+    it('keeps uploading after the page closes, shows it in the corner card, and shows the result again', async () => {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        uploadFile.mockImplementation(async (file: File, _endpoint: string, onProgress?: (f: number) => void) => {
+            onProgress?.(0.5);
+            await gate;
+            return `http://localhost:3000/uploads/x/${file.name}`;
+        });
+        const page = render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} />);
+        await screen.findByTestId('bulk-folder-input');
+        pickFolder(SLEEP_STORIES.slice(0, 4));
+        fireEvent.click(screen.getByRole('button', { name: /Upload 2 sleep stories/ }));
+        await waitFor(() => expect(uploadFile).toHaveBeenCalled());
+
+        // The admin opens another section: the page goes, the upload doesn't.
+        page.unmount();
+        const onOpen = vi.fn();
+        render(<BulkUploadProgressCard onOpen={onOpen} />);
+        const card = within(screen.getByTestId('bulk-progress-card'));
+        expect(card.getByText('Uploading sleep stories')).toBeTruthy();
+        expect(card.getByTestId('bulk-progress-count').textContent).toBe('0 of 2 saved');
+        expect(card.getByText(/Now: /)).toBeTruthy();
+        expect(Number(card.getByRole('progressbar').getAttribute('aria-valuenow'))).toBeGreaterThan(0);
+        // Starting another upload meanwhile is not offered.
+        expect(useBulkUploadStore.getState().run?.phase).toBe('running');
+
+        await act(async () => { release(); });
+        await waitFor(() => expect(card.getByTestId('bulk-progress-count').textContent).toBe('2 of 2 saved'));
+        expect(card.getByText('Sleep Stories upload finished')).toBeTruthy();
+        fireEvent.click(card.getByRole('button', { name: /View details/ }));
+        expect(onOpen).toHaveBeenCalledWith('sleep-story');
+
+        // Back on the page: the result is there, and the card steps aside.
+        const onDone = vi.fn();
+        render(<BulkMediaUpload kind="sleep-story" onDone={onDone} readDuration={async () => null} />);
+        await waitFor(() => expect(screen.getByTestId('bulk-result').textContent).toBe('2 of 2 saved.'));
+        expect(screen.queryByTestId('bulk-progress-card')).toBeNull();
+        expect(screen.getAllByTestId('bulk-row')).toHaveLength(2);
+        fireEvent.click(screen.getAllByRole('button', { name: 'Back to Sleep Stories' })[1]);
+        expect(onDone).toHaveBeenCalled();
+        expect(useBulkUploadStore.getState().run).toBeNull();
+    });
+
+    it('lets one upload run at a time', async () => {
+        useBulkUploadStore.setState({ run: { kind: 'meditation', phase: 'running', rows: [], runs: {}, seconds: {}, meditationType: 'Guided' } });
+        render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} />);
+        await screen.findByTestId('bulk-folder-input');
+        expect(screen.getByTestId('bulk-busy').textContent).toMatch(/Meditations are uploading/);
+        pickFolder(SLEEP_STORIES.slice(0, 4));
+        expect((screen.getByRole('button', { name: /Upload 2 sleep stories/ }) as HTMLButtonElement).disabled).toBe(true);
     });
 });

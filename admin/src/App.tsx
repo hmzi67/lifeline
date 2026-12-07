@@ -6,6 +6,9 @@ import LoginPage from '@/components/pages/LoginPage';
 import { navigationItems } from '@/components/constants';
 import { useAuthStore } from '@/store/useAuthStore';
 import { authService } from '@/services/authService';
+import { BulkUploadProgressCard } from '@/components/shared/BulkUploadProgressCard';
+import { useBulkUploadStore } from '@/store/useBulkUploadStore';
+import type { BulkKind } from '@/lib/bulkMedia';
 
 // Each section is its own chunk, so the login screen doesn't download the whole panel.
 const DashboardComponent = lazy(() => import('@/components/dashboard').then((m) => ({ default: m.DashboardComponent })));
@@ -39,6 +42,13 @@ const SectionFallback = () => (
 // Below Tailwind's `lg` breakpoint the open sidebar would cover most of the page.
 const isWideScreen = () => window.matchMedia('(min-width: 1024px)').matches;
 
+// The section that holds each kind of bulk upload.
+const BULK_NAV: Record<BulkKind, string> = {
+    meditation: 'mindMeditation',
+    'sleep-sound': 'sleepSounds',
+    'sleep-story': 'sleepStories',
+};
+
 const AdminLayout: React.FC = () => {
     const [activeNav, setActiveNavState] = useState<string>('dashboard');
     const [sidebarOpen, setSidebarOpen] = useState<boolean>(isWideScreen);
@@ -46,6 +56,12 @@ const AdminLayout: React.FC = () => {
     const setActiveNav = (nav: string) => {
         setActiveNavState(nav);
         if (!isWideScreen()) setSidebarOpen(false);
+    };
+
+    // The floating card's "View details": go to that section and open its Bulk Upload page.
+    const openBulkUpload = (kind: BulkKind) => {
+        useBulkUploadStore.getState().requestOpen(kind);
+        setActiveNav(BULK_NAV[kind]);
     };
 
     const renderContent = () => {
@@ -110,6 +126,7 @@ const AdminLayout: React.FC = () => {
                     <Suspense fallback={<SectionFallback />}>{renderContent()}</Suspense>
                 </div>
             </main>
+            <BulkUploadProgressCard onOpen={openBulkUpload} />
         </div>
     );
 };

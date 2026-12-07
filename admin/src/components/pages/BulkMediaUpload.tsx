@@ -1,16 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     AlertCircle, ArrowLeft, CheckCircle, FolderOpen, Files, Image as ImageIcon, Loader2,
-    Music, RotateCcw, Upload, XCircle,
+    Music, RotateCcw, Trash2, Upload, XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import api from '@/lib/axios';
-import { handleApiError, uploadFile } from '@/services/crudService';
+import { handleApiError } from '@/services/crudService';
 import { MEDITATION_TYPES } from '@/lib/meditationTypes';
 import {
     BULK_KINDS, type BulkKind, type ExistingItem, type PickedFile, type PreviewRow,
-    groupFiles, matchGroups, meditationTypeFor, minutesFromSeconds, saveRequest, withUploadType,
+    groupFiles, matchGroups, meditationTypeFor, normalizeTitle,
 } from '@/lib/bulkMedia';
+import { type FileRun, loadExistingItems, runCounts, useBulkUploadStore } from '@/store/useBulkUploadStore';
+
+export { loadExistingItems };
 
 // ── Reading the pick ─────────────────────────────────────────────────────────
 
@@ -50,25 +53,6 @@ const pickedFromDrop = async (dataTransfer: DataTransfer): Promise<PickedFile[]>
     return out;
 };
 
-/** Every existing item of the kind (the lists return at most 100 per page). */
-export const loadExistingItems = async (kind: BulkKind): Promise<ExistingItem[]> => {
-    const { endpoint, titleField, audioField } = BULK_KINDS[kind];
-    const items: ExistingItem[] = [];
-    for (let page = 0; page < 100; page++) {
-        const response = await api.get(endpoint, { params: { limit: 100, offset: items.length } });
-        const rows: Record<string, unknown>[] = response.data?.data ?? [];
-        items.push(...rows.map(row => ({
-            id: String(row.id),
-            title: String(row[titleField] ?? ''),
-            image: (row.image as string | null) ?? null,
-            audio: (row[audioField] as string | null) ?? null,
-        })));
-        const total = Number(response.data?.total ?? 0);
-        if (rows.length < 100 || items.length >= total) break;
-    }
-    return items;
-};
-
 /** The audio's length in seconds, read by the browser; null when it can't tell. */
 const readAudioSeconds = (file: File): Promise<number | null> =>
     new Promise(resolve => {
@@ -95,13 +79,10 @@ const formatLength = (seconds: number | null | undefined) => {
 const formatSize = (bytes: number) =>
     bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-// ── Running the upload ───────────────────────────────────────────────────────
+// ── Showing the upload ───────────────────────────────────────────────────────
+// The upload itself runs in useBulkUploadStore, so it carries on on other admin pages.
 
-type FileRun = { state: 'waiting' | 'uploading' | 'done' | 'failed'; fraction: number; url?: string; error?: string };
-type SaveRun = { state: 'waiting' | 'saving' | 'done' | 'failed'; message?: string };
-type RowRun = { image?: FileRun; audio?: FileRun; save: SaveRun };
-
-const ACCENTS: Record<BulkKind, { button: string; soft: string; head: string; icon: string; bar: string }> = {
+export const ACCENTS: Record<BulkKind, { button: string; soft: string; head: string; icon: string; bar: string }> = {
     meditation: {
         button: 'from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600',
         soft: 'from-purple-50 to-pink-50', head: 'from-purple-100 to-pink-100', icon: 'text-purple-600', bar: 'bg-purple-500',
@@ -154,12 +135,25 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
     const [skipped, setSkipped] = useState<Set<string>>(new Set());
     const [seconds, setSeconds] = useState<Record<string, number | null>>({});
     const [meditationType, setMeditationType] = useState('Guided');
-    const [phase, setPhase] = useState<'pick' | 'running' | 'done'>('pick');
-    const [runRows, setRunRows] = useState<PreviewRow[]>([]);
-    const [runs, setRuns] = useState<Record<string, RowRun>>({});
-    // Read when retrying, to reuse files that already uploaded.
-    const runsRef = useRef(runs);
-    runsRef.current = runs;
+
+    // The upload of this kind, running or finished, comes from the store (also after the admin
+    // went to another page and came back). Only one upload runs at a time.
+    const run = useBulkUploadStore(state => state.run);
+    const startRun = useBulkUploadStore(state => state.start);
+    const retryFailed = useBulkUploadStore(state => state.retryFailed);
+    const dismissRun = useBulkUploadStore(state => state.dismiss);
+    const setViewing = useBulkUploadStore(state => state.setViewing);
+    const ownRun = run?.kind === kind ? run : null;
+    const otherRunning = run && run.kind !== kind && run.phase === 'running' ? run : null;
+    const phase: 'pick' | 'running' | 'done' = ownRun ? ownRun.phase : 'pick';
+    const runRows = ownRun?.rows ?? [];
+    const runs = ownRun?.runs ?? {};
+
+    // While this page shows, the floating progress card stays out of the way.
+    useEffect(() => {
+        setViewing(kind);
+        return () => setViewing(null);
+    }, [kind, setViewing]);
 
     const fetchExisting = useCallback(() => {
         setLoadError('');
@@ -184,15 +178,16 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
         return () => { cancelled = true; };
     }, [groups, readDuration]);
 
-    // Local previews of the picked pictures, released when the pick changes or the page closes.
+    // Local previews of the pictures shown, released when they change or the page closes.
+    const pictureRows = ownRun ? ownRun.rows : groups;
     const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
     useEffect(() => {
         if (typeof URL.createObjectURL !== 'function') return;
         const urls: Record<string, string> = {};
-        for (const group of groups) if (group.image) urls[group.key] = URL.createObjectURL(group.image);
+        for (const group of pictureRows) if (group.image) urls[group.key] = URL.createObjectURL(group.image);
         setThumbnails(urls);
         return () => Object.values(urls).forEach(url => URL.revokeObjectURL(url));
-    }, [groups]);
+    }, [pictureRows]);
 
     const rows = useMemo(
         () => (existing ? matchGroups(groups.map(g => ({ ...g, title: titles[g.key] ?? g.title })), existing, kind) : []),
@@ -204,6 +199,52 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
         create: selected.filter(r => r.status.state === 'create').length,
         left: rows.length - selected.length,
     };
+    // Quick picks for the "Use" ticks. Rows that can't be uploaded stay unticked.
+    const usable = rows.filter(row => row.status.state !== 'blocked');
+    const selectOnly = (keep: (row: PreviewRow) => boolean) =>
+        setSkipped(new Set(usable.filter(row => !keep(row)).map(row => row.key)));
+
+    // Items already listed twice or more under one name (an upload that ran twice made them).
+    // Rows with such a name can't be matched, so the page offers to remove the extra copies.
+    const duplicates = useMemo(() => {
+        const byName = new Map<string, ExistingItem[]>();
+        for (const item of existing ?? []) {
+            const key = normalizeTitle(item.title);
+            if (key) byName.set(key, [...(byName.get(key) ?? []), item]);
+        }
+        return [...byName.values()].filter(items => items.length > 1);
+    }, [existing]);
+    const extraCopies = duplicates.reduce((sum, items) => sum + items.length - 1, 0);
+    const [cleaning, setCleaning] = useState(false);
+    const [cleanResult, setCleanResult] = useState('');
+
+    const removeExtraCopies = async () => {
+        const names = duplicates.map(items => `${items[0].title} (${items.length})`).join('\n');
+        if (!window.confirm(`Delete ${extraCopies} extra ${extraCopies === 1 ? 'copy' : 'copies'}, keeping one of each?\n\n${names}\n\nThis can't be undone.`)) return;
+        setCleaning(true);
+        setCleanResult('');
+        let removed = 0;
+        const kept: string[] = [];
+        for (const items of duplicates) {
+            // Keep the oldest; try the newest copies first. A copy the server won't delete
+            // (someone listened to it or saved it) is kept instead.
+            let left = items.length;
+            for (const item of [...items].sort((a, b) => b.id.localeCompare(a.id))) {
+                if (left === 1) break;
+                try {
+                    await api.delete(`${BULK_KINDS[kind].endpoint}/${item.id}`);
+                    removed++;
+                    left--;
+                } catch (error) {
+                    kept.push(`${item.title}: ${handleApiError(error)}`);
+                }
+            }
+        }
+        setCleaning(false);
+        setCleanResult(`Removed ${removed} extra ${removed === 1 ? 'copy' : 'copies'}.${kept.length ? ` Kept: ${kept.join('; ')}` : ''}`);
+        fetchExisting();
+    };
+
     // New meditations take their group folder as their type; the rest get the one picked here.
     const needsPickedType = kind === 'meditation'
         && selected.some(r => r.status.state === 'create' && !meditationTypeFor(r, ''));
@@ -232,85 +273,20 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
         }
     };
 
-    // Leaving mid-upload would lose the rest of the batch.
-    useEffect(() => {
-        if (phase !== 'running') return;
-        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
-        window.addEventListener('beforeunload', warn);
-        return () => window.removeEventListener('beforeunload', warn);
-    }, [phase]);
+    const start = () => startRun(kind, selected, seconds, meditationType);
 
-    const patchRun = (key: string, patch: (run: RowRun) => RowRun) =>
-        setRuns(prev => ({ ...prev, [key]: patch(prev[key] ?? { save: { state: 'waiting' } }) }));
-
-    const uploadOne = async (key: string, role: 'image' | 'audio', file: File | null): Promise<string | null | false> => {
-        if (!file) return null;
-        const done = runsRef.current[key]?.[role];
-        if (done?.state === 'done' && done.url) return done.url;
-        patchRun(key, run => ({ ...run, [role]: { state: 'uploading', fraction: 0 } }));
-        try {
-            const url = await uploadFile(withUploadType(file), '/uploads', fraction =>
-                patchRun(key, run => ({ ...run, [role]: { state: 'uploading', fraction } })));
-            patchRun(key, run => ({ ...run, [role]: { state: 'done', fraction: 1, url } }));
-            return url;
-        } catch (error) {
-            patchRun(key, run => ({ ...run, [role]: { state: 'failed', fraction: 0, error: handleApiError(error) } }));
-            return false;
-        }
-    };
-
-    const runRow = async (row: PreviewRow) => {
-        const imageUrl = await uploadOne(row.key, 'image', row.image);
-        const audioUrl = await uploadOne(row.key, 'audio', row.audio);
-        if (imageUrl === false || audioUrl === false) {
-            patchRun(row.key, run => ({ ...run, save: { state: 'failed', message: 'Not saved: a file did not upload' } }));
-            return;
-        }
-        patchRun(row.key, run => ({ ...run, save: { state: 'saving' } }));
-        try {
-            const { method, url, body } = saveRequest(kind, row.status, {
-                title: row.title,
-                imageUrl,
-                audioUrl,
-                durationMinutes: minutesFromSeconds(seconds[row.key]),
-                meditationType: meditationTypeFor(row, meditationType),
-            });
-            await api[method](url, body);
-            patchRun(row.key, run => ({
-                ...run,
-                save: { state: 'done', message: row.status.state === 'update' ? 'Updated' : 'Created' },
-            }));
-        } catch (error) {
-            patchRun(row.key, run => ({ ...run, save: { state: 'failed', message: handleApiError(error) } }));
-        }
-    };
-
-    const runAll = async (batch: PreviewRow[]) => {
-        setPhase('running');
-        for (const row of batch) {
-            patchRun(row.key, run => ({
-                image: row.image ? (run.image?.state === 'done' ? run.image : { state: 'waiting', fraction: 0 }) : undefined,
-                audio: row.audio ? (run.audio?.state === 'done' ? run.audio : { state: 'waiting', fraction: 0 }) : undefined,
-                save: { state: 'waiting' },
-            }));
-        }
-        // One item at a time: the files are large and the server handles one upload well.
-        for (const row of batch) await runRow(row);
-        setPhase('done');
-    };
-
-    const start = () => {
-        setRunRows(selected);
-        void runAll(selected);
-    };
-
-    const failedRows = runRows.filter(row => runs[row.key]?.save.state === 'failed');
-    const savedCount = runRows.filter(row => runs[row.key]?.save.state === 'done').length;
+    const { saved: savedCount, failed: failedCount } = ownRun ? runCounts(ownRun) : { saved: 0, failed: 0 };
     const shownRows = phase === 'pick' ? rows : runRows;
+    const shownSeconds = ownRun ? ownRun.seconds : seconds;
 
-    // Leaving is blocked while files upload: the rest of the batch would be lost.
+    // Leaving while files upload is fine: the upload carries on, shown by the floating card.
+    // Leaving a finished upload clears it.
+    const leave = () => {
+        if (ownRun?.phase === 'done') dismissRun();
+        onDone();
+    };
     const backButton = (
-        <Button variant="outline" onClick={onDone} disabled={phase === 'running'} className="flex items-center gap-2">
+        <Button variant="outline" onClick={leave} className="flex items-center gap-2">
             <ArrowLeft className="w-4 h-4" /> Back to {plural}
         </Button>
     );
@@ -389,7 +365,33 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
                 </div>
             )}
 
-            {picked.length > 0 && (
+            {phase === 'pick' && (duplicates.length > 0 || cleanResult) && (
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3" data-testid="bulk-duplicates">
+                    {duplicates.length > 0 ? (
+                        <p className="text-sm text-amber-800">
+                            <strong>{duplicates.length}</strong> {duplicates.length === 1 ? 'name is' : 'names are'} used by more than one {label.toLowerCase()}
+                            {' '}({duplicates.slice(0, 3).map(items => `${items[0].title} ×${items.length}`).join(', ')}{duplicates.length > 3 ? ', …' : ''}).
+                            {' '}{"Files can't be matched to them until only one is left."}
+                        </p>
+                    ) : <span />}
+                    {duplicates.length > 0 && (
+                        <Button variant="outline" onClick={() => void removeExtraCopies()} disabled={cleaning || phase !== 'pick' || Boolean(otherRunning)}>
+                            {cleaning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                            Remove {extraCopies} extra {extraCopies === 1 ? 'copy' : 'copies'}
+                        </Button>
+                    )}
+                    {cleanResult && <p className="text-sm text-amber-900 w-full" data-testid="bulk-clean-result">{cleanResult}</p>}
+                </div>
+            )}
+
+            {phase === 'pick' && otherRunning && (
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-800 inline-flex items-center gap-2" data-testid="bulk-busy">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    {BULK_KINDS[otherRunning.kind].plural} are uploading. You can pick files now and upload them once that finishes.
+                </div>
+            )}
+
+            {(picked.length > 0 || phase !== 'pick') && (
                 <>
                     {phase === 'pick' && (
                         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -398,6 +400,26 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
                                 {counts.left > 0 && <>, <strong>{counts.left}</strong> left out</>}
                                 {ignored.length > 0 && <>, {ignored.length} file{ignored.length === 1 ? '' : 's'} not used</>}
                             </p>
+                            {usable.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="bulk-select">
+                                    <span className="text-gray-500">Select:</span>
+                                    {([
+                                        ['All', () => true],
+                                        ['None', () => false],
+                                        ['Updates only', (row: PreviewRow) => row.status.state === 'update'],
+                                        ['New only', (row: PreviewRow) => row.status.state === 'create'],
+                                    ] as const).map(([name, keep]) => (
+                                        <button
+                                            key={name}
+                                            type="button"
+                                            onClick={() => selectOnly(keep)}
+                                            className="px-3 py-1 rounded-full border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                                        >
+                                            {name}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                             {needsPickedType && (
                                 <label className="text-sm text-gray-700 flex items-center gap-2">
                                     Type for new meditations without a group folder
@@ -417,17 +439,17 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
                         <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl bg-gray-50 border border-gray-200">
                             <p className="text-sm text-gray-700 inline-flex items-center gap-2" data-testid="bulk-result">
                                 {phase === 'running'
-                                    ? <><Loader2 className="w-4 h-4 animate-spin" /> Uploading… {savedCount} of {runRows.length} saved so far. Keep this page open.</>
-                                    : <>{savedCount} of {runRows.length} saved{failedRows.length > 0 && `, ${failedRows.length} failed`}.</>}
+                                    ? <><Loader2 className="w-4 h-4 animate-spin" /> Uploading… {savedCount} of {runRows.length} saved so far. You can open other pages meanwhile; keep this browser tab open.</>
+                                    : <>{savedCount} of {runRows.length} saved{failedCount > 0 && `, ${failedCount} failed`}.</>}
                             </p>
                             {phase === 'done' && (
                                 <div className="flex gap-3">
-                                    {failedRows.length > 0 && (
-                                        <Button variant="outline" onClick={() => void runAll(failedRows)}>
+                                    {failedCount > 0 && (
+                                        <Button variant="outline" onClick={retryFailed}>
                                             <RotateCcw className="w-4 h-4" /> Retry failed
                                         </Button>
                                     )}
-                                    <Button className={`bg-gradient-to-r ${accent.button} text-white rounded-xl`} onClick={onDone}>
+                                    <Button className={`bg-gradient-to-r ${accent.button} text-white rounded-xl`} onClick={leave}>
                                         Back to {plural}
                                     </Button>
                                 </div>
@@ -504,7 +526,7 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
                                                                 <Music className="w-4 h-4 text-gray-400 flex-shrink-0" />
                                                                 <span className="truncate" title={row.audio.name}>{row.audio.name}</span>
                                                             </p>
-                                                            <p className="text-xs text-gray-500">{formatLength(seconds[row.key])} · {formatSize(row.audio.size)}</p>
+                                                            <p className="text-xs text-gray-500">{formatLength(shownSeconds[row.key])} · {formatSize(row.audio.size)}</p>
                                                             <FileProgress run={run?.audio} bar={accent.bar} />
                                                         </div>
                                                     ) : (
@@ -571,7 +593,7 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
                         <div className="flex justify-end gap-3">
                             <Button variant="outline" onClick={onDone}>Cancel</Button>
                             <Button
-                                disabled={selected.length === 0}
+                                disabled={selected.length === 0 || Boolean(otherRunning)}
                                 onClick={start}
                                 className={`bg-gradient-to-r ${accent.button} text-white px-6 py-3 rounded-xl`}
                             >

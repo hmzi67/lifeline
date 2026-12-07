@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { Music, Plus, Loader2, AlertCircle, Edit, Trash2, ArrowLeft, Volume2, Tag, FolderUp } from 'lucide-react';
+import React, { useCallback, useState, useEffect } from 'react';
+import { Music, Plus, Loader2, AlertCircle, Edit, Trash2, ArrowLeft, Tag, FolderUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import BulkMediaUpload from './BulkMediaUpload';
 import api from '@/lib/axios';
 import MeditationEditor from './MeditationEditor';
+import { AudioPlayButton } from '@/components/shared/AudioPlayButton';
+import { useBulkOpenRequest } from '@/store/useBulkUploadStore';
 
 interface Meditation {
     id: string;
@@ -23,6 +25,7 @@ interface ApiResponse {
 const MeditationComponent: React.FC = () => {
     const [showEditor, setShowEditor] = useState(false);
     const [showBulk, setShowBulk] = useState(false);
+    useBulkOpenRequest('meditation', useCallback(() => setShowBulk(true), []));
     const [editingMeditationId, setEditingMeditationId] = useState<string | undefined>(undefined);
     const [meditations, setMeditations] = useState<Meditation[]>([]);
     const [loading, setLoading] = useState<boolean>(true);
@@ -265,17 +268,7 @@ const MeditationComponent: React.FC = () => {
                                                 )}
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap">
-                                                <div className="flex items-center gap-2">
-                                                    <Volume2 className="w-4 h-4 text-gray-400" />
-                                                    <a
-                                                        href={meditation.soundUrl}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="text-sm text-blue-600 hover:text-blue-700 hover:underline"
-                                                    >
-                                                        Play
-                                                    </a>
-                                                </div>
+                                                <AudioPlayButton url={meditation.soundUrl} />
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                                 <div className="flex justify-end gap-2">

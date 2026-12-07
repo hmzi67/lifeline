@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import {
     BookOpen, Plus, Loader2, AlertCircle, Edit, Trash2,
-    ArrowLeft, Volume2, Tag, User, Clock, CheckCircle, XCircle, FolderUp,
+    ArrowLeft, Tag, User, Clock, CheckCircle, XCircle, FolderUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import BulkMediaUpload from './BulkMediaUpload';
 import api from '@/lib/axios';
 import { MediaUploadField } from '@/components/shared/MediaUploadField';
+import { AudioPlayButton } from '@/components/shared/AudioPlayButton';
+import { useBulkOpenRequest } from '@/store/useBulkUploadStore';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface SleepStory {
@@ -281,6 +283,7 @@ const SleepStoryEditor: React.FC<EditorProps> = ({ storyId, onSave, onCancel }) 
 const SleepStoriesComponent: React.FC = () => {
     const [showEditor, setShowEditor] = useState(false);
     const [showBulk, setShowBulk] = useState(false);
+    useBulkOpenRequest('sleep-story', useCallback(() => setShowBulk(true), []));
     const [editingId, setEditingId] = useState<string | undefined>(undefined);
     const [stories, setStories] = useState<SleepStory[]>([]);
     const [loading, setLoading] = useState(true);
@@ -474,13 +477,7 @@ const SleepStoriesComponent: React.FC = () => {
                                                 )}
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap">
-                                                <div className="flex items-center gap-2">
-                                                    <Volume2 className="w-4 h-4 text-gray-400" />
-                                                    <a href={story.audioUrl} target="_blank" rel="noopener noreferrer"
-                                                        className="text-sm text-blue-600 hover:text-blue-700 hover:underline">
-                                                        Play
-                                                    </a>
-                                                </div>
+                                                <AudioPlayButton url={story.audioUrl} />
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap">
                                                 {story.isActive ? (
