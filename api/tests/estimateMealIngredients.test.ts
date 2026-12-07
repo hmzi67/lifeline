@@ -1,4 +1,4 @@
-import { cleanIngredients, cleanSteps, recipeWithIngredients, scaleIngredients } from '../src/database/estimateMealIngredients';
+import { cleanIngredients, cleanSteps, fitToCalories, recipeWithIngredients, scaleIngredients } from '../src/database/estimateMealIngredients';
 
 describe('meal ingredient backfill helpers', () => {
   it('keeps usable items, lower-cases names and rounds grams like portion scaling', () => {
@@ -54,6 +54,27 @@ describe('meal ingredient backfill helpers', () => {
     expect(cleanSteps('Blend everything.')).toBeNull();
     expect(cleanSteps(['Blend everything.'])).toBeNull();
     expect(cleanSteps(Array.from({ length: 12 }, (_, i) => `Step number ${i} here.`))).toHaveLength(8);
+  });
+
+  it('fits the grams to the meal calories with the USDA total', () => {
+    // A 415 kcal pita list for a 190 kcal snack: every amount comes down by the same factor.
+    const fitted = fitToCalories(
+      [{ name: 'whole grain pita', grams: 120 }, { name: 'hummus', grams: 25 }, { name: 'banana', grams: 70 }],
+      415,
+      190,
+    );
+    expect(fitted?.factor).toBeCloseTo(0.458, 3);
+    expect(fitted?.items).toEqual([
+      { name: 'whole grain pita', grams: 55 },
+      { name: 'hummus', grams: 11 },
+      { name: 'banana', grams: 30 },
+    ]);
+  });
+
+  it('leaves a list it cannot trust: no calories, or more than 3x off', () => {
+    expect(fitToCalories([{ name: 'water', grams: 250 }], 0, 100)).toBeNull();
+    expect(fitToCalories([{ name: 'olive oil', grams: 50 }], 440, 100)).toBeNull();
+    expect(fitToCalories([{ name: 'lettuce', grams: 50 }], 8, 100)).toBeNull();
   });
 
   it('scales each amount to another meal of the same dish', () => {

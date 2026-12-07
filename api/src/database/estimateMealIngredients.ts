@@ -5,7 +5,9 @@
  * "How to Cook?" a single line. (AI-made plans already get both from the plan generator.)
  *
  * The model lists each dish's ingredients for one serving of a reference meal (calories and
- * macros as saved) and the steps to make it; every meal of that dish then gets those grams scaled
+ * macros as saved) and the steps to make it. Its grams are then checked with USDA values and
+ * scaled until the list has the reference meal's calories (lists USDA can't check keep the
+ * model's grams and are named in the output). Every meal of that dish then gets those grams scaled
  * to its own calories. The steps name no amounts, so they fit every portion. The recipe becomes
  * "Ingredients:\n- name: N g ...\n\nInstructions:\n1. ...\n2. ..." (what the app reads and what
  * portion scaling multiplies), and `ingredients`/`allergens` are filled in too. A dish whose steps
@@ -21,6 +23,8 @@ import '../config/index.js';
 import { prisma } from '../config/database.js';
 import { mealAllergens, planAllergens } from '../utils/allergens.js';
 import { aiSettings, chat, isOpenAiConfigured } from '../services/aiGenerator/openai.js';
+import { nutritionFor, useNutritionStore } from '../services/aiGenerator/usda.js';
+import { databaseNutritionStore } from '../services/aiGenerator/nutritionCache.js';
 import { dishKey } from './estimateMissingMacros.js';
 
 export type Ingredient = { name: string; grams: number };
@@ -103,7 +107,43 @@ export type Dish = {
 // With its steps each dish's reply is about 250 tokens; 12 a call stays well under the output limit.
 const BATCH = 12;
 
-export type DishCard = { ingredients: Ingredient[]; steps: string[] | null };
+export type DishCard = { ingredients: Ingredient[]; steps: string[] | null; check?: string };
+
+// A list more than 3x off the meal's calories is the wrong food, not the wrong amounts.
+const MAX_FIT = 3;
+
+/**
+ * The model's grams are often well off its own calorie target, so each list is checked with
+ * USDA values (the plan generator's lookup) and every amount scaled by the same factor until the
+ * list has the meal's calories. Null when the list can't be checked or is too far off to trust.
+ */
+export const fitToCalories = (
+  items: Ingredient[],
+  listKcal: number,
+  targetKcal: number,
+): { items: Ingredient[]; factor: number } | null => {
+  if (!(listKcal > 0) || !(targetKcal > 0)) return null;
+  const factor = targetKcal / listKcal;
+  if (factor > MAX_FIT || factor < 1 / MAX_FIT) return null;
+  return { items: scaleIngredients(items, factor), factor };
+};
+
+/** The card with grams fitted to the reference meal's calories, and a line saying what was done. */
+const checkCard = async (card: DishCard, targetKcal: number): Promise<DishCard> => {
+  try {
+    const { missing, totals } = await nutritionFor(card.ingredients);
+    if (missing.length) return { ...card, check: `not checked: USDA doesn't know ${missing.join(', ')}` };
+    const fitted = fitToCalories(card.ingredients, totals.kcal, targetKcal);
+    if (!fitted) return { ...card, check: `not checked: list has ${totals.kcal} kcal, too far from ${targetKcal}` };
+    return {
+      ...card,
+      ingredients: fitted.items,
+      check: `USDA: list had ${totals.kcal} kcal, grams x${fitted.factor.toFixed(2)} to fit ${targetKcal} kcal`,
+    };
+  } catch (error) {
+    return { ...card, check: `not checked: ${error instanceof Error ? error.message : 'lookup failed'}` };
+  }
+};
 
 export const estimateBatch = async (dishes: Dish[]): Promise<{ lists: Map<string, DishCard>; costUsd: number }> => {
   const list = dishes.map((dish, index) => ({
@@ -131,11 +171,15 @@ export const estimateBatch = async (dishes: Dish[]): Promise<{ lists: Map<string
             'so that the serving matches the given kcal and macros (within about 10%) and fits the dish name, the meal, the plan, the portion and the notes. ' +
             'Use 2-8 everyday ingredients, weighed as they are eaten (cooked rice, cooked chicken; oil and dressings included). ' +
             'Name each ingredient in plain lowercase words, most specific first, e.g. "greek yogurt, plain, low fat", "almonds", "olive oil". ' +
-            'Then write the steps to make it at home: 3-6 short steps in order, one sentence each, from preparing the ingredients to serving, ' +
-            'with heat, cooking times and how to tell it is done where they matter (e.g. "Bake at 200°C for 18-20 minutes, until the salmon flakes easily."). ' +
-            'Use every listed ingredient and nothing that is not listed (salt, pepper and water may be added). ' +
+            'Before replying, add up each list with typical nutrition per 100 g (e.g. cooked rice 130 kcal, pita 275, cheddar 400, olive oil 880) ' +
+            'and adjust the grams until the total is within 10% of kcal. ' +
+            'Then write the steps to make it at home: 4-6 steps in order, one or two sentences each, that someone who has never made the dish can follow: ' +
+            'washing, peeling and cutting (with the size of the pieces), the pan or dish to use, heat level, cooking times, how to tell it is done, ' +
+            'and how to assemble and serve. A dish with no cooking still gets its preparation and assembly steps. ' +
+            'Use every listed ingredient and nothing that is not listed (salt, pepper, herbs, spices and water may be added). ' +
             'Do not put weights or amounts in the steps (the ingredient list has them and is resized for each user), and do not number them. ' +
-            'Follow the notes where they say how the dish is made. ' +
+            'The notes are a generic one-line template written for many dishes and are often wrong (e.g. "serve with light dressing" on yogurt or eggs): ' +
+            'keep only the parts that suit the dish, and never add a dressing, sauce or side that does not belong with it. ' +
             'Reply with JSON only: {"items":[{"id":0,"ingredients":[{"name":"greek yogurt, plain, low fat","grams":170}],' +
             '"steps":["Spoon the yogurt into a bowl.","Top with the nuts and serve."]}]}, one item per dish, same ids.',
         },
@@ -163,6 +207,8 @@ const main = async () => {
   const planIndex = process.argv.indexOf('--plan');
   const planFilter = planIndex > 0 ? process.argv[planIndex + 1] : undefined;
   if (!isOpenAiConfigured()) throw new Error('OPENAI_API_KEY is not set.');
+  // USDA lookups kept in the database, as the server does, so foods already looked up cost nothing.
+  useNutritionStore(databaseNutritionStore);
 
   const meals = await prisma.dietPlanMeal.findMany({
     where: {
@@ -214,6 +260,17 @@ const main = async () => {
     console.log(`  estimated ${Math.min(start + BATCH, all.length)}/${all.length} dishes`);
   }
 
+  // Grams fitted to each reference meal's calories with USDA values.
+  const unchecked: string[] = [];
+  for (const dish of all) {
+    const card = lists.get(dish.key);
+    if (!card) continue;
+    const checked = await checkCard(card, dish.calories);
+    lists.set(dish.key, checked);
+    if (checked.check?.startsWith('not checked')) unchecked.push(`${dish.name}: ${checked.check}`);
+  }
+  console.log(`  checked ${all.length - unchecked.length}/${all.length} dishes with USDA values`);
+
   const updates = meals.flatMap((meal) => {
     const key = dishKey(meal.name, meal.mealType.name);
     const reference = dishes.get(key);
@@ -223,13 +280,27 @@ const main = async () => {
     const recipe = recipeWithIngredients(ingredients, meal.recipe, card.steps);
     const { allergens } = mealAllergens({ name: meal.name, recipe, ingredients });
     return [
-      { id: meal.id, planId: meal.day.diet.id, name: meal.name, kcal: meal.calories, ingredients, recipe, allergens, hasSteps: !!card.steps },
+      {
+        id: meal.id,
+        planId: meal.day.diet.id,
+        key,
+        name: meal.name,
+        kcal: meal.calories,
+        ingredients,
+        recipe,
+        allergens,
+        hasSteps: !!card.steps,
+        check: card.check,
+      },
     ];
   });
-  // A few whole recipe cards to read before saving.
-  for (const row of updates.slice(0, 8)) {
-    console.log(`\n--- ${row.name} (${row.kcal} kcal)\n${row.recipe}`);
+  // Whole recipe cards to read before saving: one meal from each of 10 dishes spread over the run.
+  const firstOfDish = updates.filter((row, index) => updates.findIndex((other) => other.key === row.key) === index);
+  const every = Math.max(1, Math.floor(firstOfDish.length / 10));
+  for (const row of firstOfDish.filter((_, index) => index % every === 0).slice(0, 10)) {
+    console.log(`\n--- ${row.name} (${row.kcal} kcal) [${row.check ?? 'not checked'}]\n${row.recipe}`);
   }
+  if (unchecked.length) console.log(`\nNot checked with USDA (model's grams kept):\n  ${unchecked.join('\n  ')}`);
   const withSteps = updates.filter((row) => row.hasSteps).length;
   console.log(
     `\n${updates.length} of ${meals.length} meals got a list, ${withSteps} with new steps ` +
