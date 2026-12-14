@@ -227,8 +227,10 @@ describe('who gets a certificate', () => {
 
   it('prints the typed name, else the username, else the email name', () => {
     expect(certificateName({ displayName: ' Sana Ali ', username: 'sana', email: 's@x.co' })).toBe('Sana Ali');
-    expect(certificateName({ displayName: null, username: 'sana99', email: 's@x.co' })).toBe('sana99');
-    expect(certificateName({ displayName: null, username: null, email: 'sana.ali@x.co' })).toBe('sana.ali');
+    expect(certificateName({ displayName: null, username: 'sana99', email: 's@x.co' })).toBe('Sana');
+    expect(certificateName({ displayName: null, username: null, email: 'sana.ali@x.co' })).toBe('Sana Ali');
+    expect(certificateName({ displayName: 'Saad Zafar 2009', username: null, email: 's@x.co' })).toBe('Saad Zafar');
+    expect(certificateName({ displayName: '123', username: '456', email: '789@x.co' })).toBe('Participant');
   });
 });
 

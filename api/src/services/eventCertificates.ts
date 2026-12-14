@@ -23,9 +23,19 @@ export interface IssuedCertificate {
 const isUndeliverable = (email: string, subject: string | null): boolean =>
   !email || (subject !== null && email.toLowerCase() === `${subject}@privaterelay.appleid.com`.toLowerCase());
 
-/** The name printed on the certificate: the one typed at sign-up, else the username, else the email's name part. */
+/** Digits and the separators handles use are not part of a name. */
+const lettersOnly = (value: string): string => value.replace(/[\p{N}._-]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
+const capitalise = (value: string): string => value.replace(/(^| )\p{Ll}/gu, (start) => start.toUpperCase());
+
+/**
+ * The name printed on the certificate, never with numbers: the one typed at sign-up, else the
+ * username, else the email's name part (the last two capitalised).
+ */
 export const certificateName = (user: { displayName: string | null; username: string | null; email: string }): string =>
-  user.displayName?.trim() || user.username?.trim() || user.email.split('@')[0];
+  lettersOnly(user.displayName ?? '') ||
+  capitalise(lettersOnly(user.username ?? '') || lettersOnly(user.email.split('@')[0])) ||
+  'Participant';
 
 /**
  * The active event whose window holds `createdAt` and whose grace period hasn't run out at `now`.
