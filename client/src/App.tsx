@@ -1,8 +1,9 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { Suspense, lazy } from 'react';
 import './App.css';
 import Layout from './components/common/Layout';
 import ScrollToTop from './components/common/ScrollToTop';
+import RouteMeta from './components/common/RouteMeta';
 import Loading from "@/components/common/Loading.tsx";
 import Verify from "@/pages/auth/Verify.tsx";
 import ResetPassword from "@/pages/auth/ResetPassword.tsx";
@@ -43,6 +44,7 @@ function App() {
     <AuthProvider>
       <Router>
         <ScrollToTop />
+        <RouteMeta />
         <Layout>
           <Suspense fallback={<Loading />}>
             <Routes>
@@ -51,6 +53,11 @@ function App() {
               <Route path="/business" element={<Business />} />
               <Route path="/blog" element={<Blog />} />
               <Route path="/blog/:id" element={<BlogReading />} />
+              {/* /blogs was linked from the footer and got indexed; keep one canonical URL */}
+              <Route path="/blogs" element={<Navigate to="/blog" replace />} />
+              {/* The About Us page became /business; old URLs are still indexed */}
+              <Route path="/about" element={<Navigate to="/business" replace />} />
+              <Route path="/about-us" element={<Navigate to="/business" replace />} />
               <Route path="/pricing" element={<Pricing />} />
               <Route path="/affiliate" element={<Affiliate />} />
               <Route path="/contact" element={<Contact />} />

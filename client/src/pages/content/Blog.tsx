@@ -98,13 +98,13 @@ export const Blog = () => {
   return (
     <div className="min-h-screen bg-white">
       {/* Hero Section */}
-      <div className="bg-white py-12 mt-6">
+      <div className="bg-white py-8 sm:py-12 mt-6">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <span className="uppercase text-primary">connect with our community</span>
-          <h1 className="text-4xl font-bold text-gray-900 m-2">
+          <span className="uppercase text-primary text-xs sm:text-base">connect with our community</span>
+          <h1 className="text-2xl sm:text-4xl font-bold text-gray-900 m-2">
             Our latest blogs & articles
           </h1>
-          <div className={'mt-8'}>
+          <div className={'mt-6 sm:mt-8'}>
             <SearchBar />
           </div>
         </div>
@@ -132,7 +132,7 @@ export const Blog = () => {
               </div>
 
               {/* Middle: Featured big post */}
-              <div className={'col-span-2'}>
+              <div className={'md:col-span-2'}>
                 {posts[2] && (
                   <BlogCard
                     title={posts[2].title}
@@ -163,7 +163,7 @@ export const Blog = () => {
             {hasMore && (
               <div className="text-center">
                 <button onClick={handleExploreMore} disabled={isFetchingMore}
-                        className="bg-primary text-white px-8 py-3 rounded hover:bg-primary-600 transition-colors duration-200 font-medium disabled:bg-gray-400">
+                        className="w-full sm:w-auto bg-primary text-white px-8 py-3 rounded hover:bg-primary-600 transition-colors duration-200 font-medium disabled:bg-gray-400">
                   {isFetchingMore ? 'Loading...' : 'Explore more'}
                 </button>
               </div>
@@ -176,11 +176,11 @@ export const Blog = () => {
             <div className="space-y-4">
               {posts.slice(0, 5).map((post) => (
                 <div key={post.id} className="flex items-center gap-3 border-b pb-2">
-                  <p className="text-sm font-medium text-gray-800">{post.title}</p>
+                  <p className="flex-1 min-w-0 text-sm font-medium text-gray-800">{post.title}</p>
                   <img
                     src={post.coverImage || '/sample.webp'}
                     alt={post.title}
-                    className="w-16 h-16 object-cover rounded"
+                    className="w-16 h-16 shrink-0 object-cover rounded"
                   />
                 </div>
               ))}
@@ -195,8 +195,10 @@ export const Blog = () => {
               <SocialLinks />
             </div>
 
-            {/* Search */}
-            <SearchBar />
+            {/* Search (hero already has one on mobile) */}
+            <div className="hidden lg:block">
+              <SearchBar />
+            </div>
 
             {/* Categories */}
             <CategoryFilter />

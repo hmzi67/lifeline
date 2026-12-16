@@ -12,8 +12,9 @@ import {
   UserCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { LEGAL_CONTACT } from "@/constants/legalConstants";
 
-const SUPPORT_EMAIL = "support@lifeline.com";
+const SUPPORT_EMAIL = LEGAL_CONTACT.email;
 
 interface FAQItem {
   question: string;

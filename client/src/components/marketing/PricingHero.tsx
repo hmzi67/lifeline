@@ -29,7 +29,7 @@ const PricingHero: React.FC = () => {
               </h1>
 
                 <p className="hidden sm:block text-base md:text-xl text-gray-200 max-w-2xl mx-auto leading-relaxed">
-                Cultivate a healthy, thriving, and unstoppable workforce with BetterMe's
+                Cultivate a healthy, thriving, and unstoppable workforce with LifeLine's
                 health transformation ecosystem
                 </p>
             </div>

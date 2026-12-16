@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
-import { Mail, Phone, MapPin } from 'lucide-react';
+import { Mail } from 'lucide-react';
+import { LEGAL_CONTACT } from '@/constants/legalConstants';
 
 interface FormData {
   firstName: string;
@@ -66,27 +67,7 @@ const Contact: React.FC = () => {
                   </div>
                   <div>
                     <h4 className="font-semibold text-gray-900 mb-1">Email Address</h4>
-                    <p className="text-gray-600">support@lifeline.com</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start space-x-4">
-                  <div className="bg-cyan-100 p-3 rounded-full">
-                    <Phone className="w-6 h-6 text-primary-600" />
-                  </div>
-                  <div>
-                    <h4 className="font-semibold text-gray-900 mb-1">Contact Info</h4>
-                    <p className="text-gray-600">support@lifeline.com</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start space-x-4">
-                  <div className="bg-cyan-100 p-3 rounded-full">
-                    <MapPin className="w-6 h-6 text-primary-600" />
-                  </div>
-                  <div>
-                    <h4 className="font-semibold text-gray-900 mb-1">Location</h4>
-                    <p className="text-gray-600">support@lifeline.com</p>
+                    <a href={`mailto:${LEGAL_CONTACT.email}`} className="text-gray-600 hover:text-primary-600">{LEGAL_CONTACT.email}</a>
                   </div>
                 </div>
               </div>
