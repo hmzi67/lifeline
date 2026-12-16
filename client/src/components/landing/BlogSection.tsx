@@ -27,6 +27,7 @@ interface Author {
   id: string;
   email: string;
   username: string;
+  displayName?: string | null;
   googleId?: string | null;
   profileImage?: string | null;
   isEmailVerified: boolean;
@@ -129,7 +130,7 @@ export const BlogSection: React.FC = () => {
                               |
                               <>
                                 <User className='w-3 fill-primary-400 text-primary-400' />
-                                <span>{blog.author?.username}</span>
+                                <span>{blog.author?.displayName || blog.author?.username}</span>
                               </>
                             </div>
                           </div>
@@ -171,7 +172,7 @@ export const BlogSection: React.FC = () => {
                           <div className="mb-2 flex items-center gap-1">
                             <span className="text-sm text-gray-500">{new Date(blog.createdAt).toLocaleDateString()}</span>
                             <span className="text-sm text-gray-500">|</span>
-                            <span className="text-sm text-gray-500">{blog.author?.username}</span>
+                            <span className="text-sm text-gray-500">{blog.author?.displayName || blog.author?.username}</span>
                           </div>
 
                           <h3 className="text-lg sm:text-xl md:text-2xl font-semibold text-gray-900 leading-tight group-hover:text-primary transition-colors duration-200">

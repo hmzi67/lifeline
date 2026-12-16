@@ -34,6 +34,7 @@ interface Author {
   id: string;
   email: string;
   username: string;
+  displayName?: string | null;
   googleId?: string | null;
   profileImage?: string | null;
   isEmailVerified: boolean;
@@ -135,7 +136,7 @@ export const BlogReading = () => {
               <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm">
                 <div className="flex items-center space-x-2">
                   <User className="w-4 h-4" />
-                  <span>{blogData?.author?.username || "Unknown Author"}</span>
+                  <span>{blogData?.author?.displayName || blogData?.author?.username || "LifeLine Team"}</span>
                 </div>
                 <div className="flex items-center space-x-2">
                   <Calendar className="w-4 h-4" />
