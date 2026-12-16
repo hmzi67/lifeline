@@ -92,7 +92,7 @@ export const SleepSection: React.FC = () => {
                                     <div className="text-xl sm:text-2xl lg:text-4xl font-bold">99+</div>
                                 </div>
                                 <div className="text-center">
-                                    <div className="text-primary text-sm sm:text-base">Need of about 100 people</div>
+                                    <div className="text-primary text-sm sm:text-base">Relax and unwind</div>
                                     <div className="font-bold text-lg sm:text-xl lg:text-3xl">Calm & Mindful Sleep</div>
                                 </div>
                             </div>
@@ -103,7 +103,7 @@ export const SleepSection: React.FC = () => {
                                     <div className="text-xl sm:text-2xl lg:text-4xl font-bold">99+</div>
                                 </div>
                                 <div className="text-center">
-                                    <div className="text-primary text-sm sm:text-base">Need of about 100 people</div>
+                                    <div className="text-primary text-sm sm:text-base">Relax and unwind</div>
                                     <div className="font-bold text-lg sm:text-xl lg:text-3xl">Calm & Mindful Sleep</div>
                                 </div>
                             </div>
@@ -161,7 +161,7 @@ export const SleepSection: React.FC = () => {
                                     <div className="text-xl sm:text-2xl lg:text-4xl font-bold">99+</div>
                                 </div>
                                 <div className="text-center ">
-                                    <div className="text-primary text-sm sm:text-base">Need of about 100 people</div>
+                                    <div className="text-primary text-sm sm:text-base">Relax and unwind</div>
                                     <div className="font-bold text-lg sm:text-xl lg:text-3xl">Calm & Mindful Sleep</div>
                                 </div>
                             </div>
@@ -172,7 +172,7 @@ export const SleepSection: React.FC = () => {
                                     <div className="text-xl sm:text-2xl lg:text-4xl font-bold">99+</div>
                                 </div>
                                 <div className="text-center">
-                                    <div className="text-primary text-sm sm:text-base">Need of about 100 people</div>
+                                    <div className="text-primary text-sm sm:text-base">Relax and unwind</div>
                                     <div className="font-bold text-lg sm:text-xl lg:text-3xl">Calm & Mindful Sleep</div>
                                 </div>
                             </div>

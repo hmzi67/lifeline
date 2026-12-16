@@ -25,19 +25,19 @@ export const AppDownload = ({ isLandingPage = false }) => {
                             {isLandingPage ? (
                                 <>
                                     <span className="block mb-1">Ready, Set, Run! The</span>
-                                    <span className="block mb-1">Challenge is Live – Don't</span>
+                                    <span className="block mb-1">Challenge is Live – Don't </span>
                                     <span className="block">Miss Out!</span>
                                 </>
                             ) : (
                                 <>
-                                    <span className="block mb-1">Download the most</span>
+                                    <span className="block mb-1">Download the most </span>
                                     <span className="block">loved fitness app</span>
                                 </>
                             )}
                         </h1>
 
                         <p className="text-sm opacity-90 leading-relaxed px-4">
-                            Start your fitness journey with us. Join the cult!
+                            Start your fitness journey with LifeLine today.
                         </p>
                     </div>
 
@@ -142,19 +142,19 @@ export const AppDownload = ({ isLandingPage = false }) => {
                                     {isLandingPage ? (
                                         <span className="text-xl sm:text-2xl md:text-3xl lg:text-4xl xl:text-5xl">
                                             <span className="block mb-1 md:mb-2">Ready, Set, Run! The</span>
-                                            <span className="block mb-1 md:mb-2">Challenge is Live – Don't</span>
+                                            <span className="block mb-1 md:mb-2">Challenge is Live – Don't </span>
                                             <span className="block">Miss Out!</span>
                                         </span>
                                     ) : (
                                         <span className="text-xl sm:text-2xl md:text-3xl lg:text-4xl xl:text-5xl">
-                                            <span className="block mb-1 md:mb-2">Download the most</span>
+                                            <span className="block mb-1 md:mb-2">Download the most </span>
                                             <span className="block">loved fitness app</span>
                                         </span>
                                     )}
                                 </h1>
 
                                 <p className="text-sm sm:text-base md:text-lg lg:text-xl opacity-90 max-w-lg mx-auto lg:mx-0 text-center lg:text-left leading-relaxed">
-                                    Start your fitness journey with us. Join the cult!
+                                    Start your fitness journey with LifeLine today.
                                 </p>
                             </div>
 

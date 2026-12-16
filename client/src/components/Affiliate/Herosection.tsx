@@ -33,7 +33,7 @@ export const Herosection: React.FC = () => {
         //                 {/* Subheading */}
         //                 {/* Small subtitle */}
         //                 <p className="text-white text-2xl mb-8 ">
-        //                     Cultivate a healthy, thriving, and unstoppable workforce with BetterMe's health transformation ecosystem
+        //                     Cultivate a healthy, thriving, and unstoppable workforce with LifeLine's health transformation ecosystem
         //                 </p>
         //                  {/* Buttons */}
         //                  <div className="flex gap-4">
@@ -88,7 +88,7 @@ export const Herosection: React.FC = () => {
                 Join LifeLine <span className='text-primary font-bold'>Affiliate</span><br /><span className='text-primary font-bold'>Business</span> Program
               </h1>
               <p className="text-white text-lg lg:text-2xl mb-6 lg:mb-8">
-                Cultivate a healthy, thriving, and unstoppable workforce with BetterMe's health transformation ecosystem
+                Cultivate a healthy, thriving, and unstoppable workforce with LifeLine's health transformation ecosystem
               </p>
               <div className="flex gap-4">
                 <Link to='/signup'>

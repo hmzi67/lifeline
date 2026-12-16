@@ -31,7 +31,7 @@ const EmployeeWellbeingLanding: React.FC = () => {
               WELLBEING
             </h1>
             <p className="text-xl text-gray-300 mb-8 max-w-lg leading-relaxed">
-              Cultivate a healthy, thriving, and unstoppable workforce with BetterMe's health transformation ecosystem
+              Cultivate a healthy, thriving, and unstoppable workforce with LifeLine's health transformation ecosystem
             </p>
 
             {
@@ -63,7 +63,7 @@ const EmployeeWellbeingLanding: React.FC = () => {
             PARTNER
           </h1>
           <p className="text-base sm:text-xl  mb-8 max-w-lg leading-relaxed">
-            Cultivate a healthy, thriving, and unstoppable workforce with BetterMe's health transformation ecosystem
+            Cultivate a healthy, thriving, and unstoppable workforce with LifeLine's health transformation ecosystem
           </p>
 
           <Link to="./signup">

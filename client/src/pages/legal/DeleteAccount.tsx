@@ -9,13 +9,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { LEGAL_CONTACT } from "@/constants/legalConstants";
 import { Input } from "@/components/ui/input.tsx";
 import { Label } from "@/components/ui/label.tsx";
 import type { AxiosRequestConfig } from "axios";
 import api from "@/lib/axios.ts";
 import { useAuth } from "../../contexts/AuthContext";
 
-const SUPPORT_EMAIL = "support@lifeline.com";
+const SUPPORT_EMAIL = LEGAL_CONTACT.email;
 
 const DELETED_DATA = [
   "Your account, login credentials and profile details (name, email, profile photo)",

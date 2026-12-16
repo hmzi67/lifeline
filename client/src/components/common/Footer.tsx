@@ -7,10 +7,10 @@ import {
 
 export default function Footer() {
   const footerLinks = [
-    { name: 'About Us', href: '/about' },
-    { name: 'Careers', href: '/careers' },
+    { name: 'About Us', href: '/business' },
+    { name: 'Careers', href: '/coming-soon' },
     { name: 'Contact Us', href: '/contact' },
-    { name: 'Blogs', href: '/blogs' }
+    { name: 'Blogs', href: '/blog' }
   ];
 
   const socialLinks = [
