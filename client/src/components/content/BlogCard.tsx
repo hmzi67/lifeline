@@ -13,15 +13,15 @@ export const BlogCard: React.FC<BlogCardProps> = ({title, excerpt, imageUrl, rea
     if (size === 'featured') {
         return (
             <div className="bg-white rounded-lg overflow-hidden">
-            <div className="h-80 bg-gray-200 relative overflow-hidden">
+            <div className="h-56 sm:h-80 bg-gray-200 relative overflow-hidden">
             <img
                 src={imageUrl}
         alt={title}
         className="w-full h-full object-cover"
             />
             </div>
-            <div className="p-6">
-        <h2 className="font-bold text-gray-900 text-2xl mb-3 leading-tight">
+            <div className="p-4 sm:p-6">
+        <h2 className="font-bold text-gray-900 text-xl sm:text-2xl mb-3 leading-tight">
             {title}
             </h2>
             <p className="text-gray-600 text-base mb-4 leading-relaxed">
