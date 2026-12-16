@@ -58,6 +58,7 @@ export const BlogReading = () => {
   const [blogData, setBlogData] = useState<Blog>();
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [related, setRelated] = useState<Blog[]>([]);
 
   const { id } = useParams<{ id: string }>();
 
@@ -80,6 +81,25 @@ export const BlogReading = () => {
       fetchBlogDetails();
     }
   }, [id]);
+
+  // Same category first, topped up with the latest posts; a failure just hides the box.
+  useEffect(() => {
+    if (!blogData) return;
+    const fetchPosts = (params: Record<string, string | number>) =>
+      api.get('/blogs', { params: { limit: 4, status: 'PUBLISHED', ...params } })
+        .then(res => (res.data.data ?? []) as Blog[])
+        .catch(() => [] as Blog[]);
+
+    let cancelled = false;
+    (async () => {
+      const sameCategory = await fetchPosts({ categoryId: blogData.categoryId });
+      const latest = sameCategory.length > 3 ? [] : await fetchPosts({});
+      const seen = new Set([blogData.id]);
+      const picked = [...sameCategory, ...latest].filter(b => !seen.has(b.id) && seen.add(b.id)).slice(0, 3);
+      if (!cancelled) setRelated(picked);
+    })();
+    return () => { cancelled = true; };
+  }, [blogData]);
 
   useEffect(() => {
     if (blogData) setPageMeta(`${blogData.title} – LifeLine Blog`, blogData.excerpt || blogData.title);
@@ -147,32 +167,23 @@ export const BlogReading = () => {
           {/* Sidebar */}
           <div className="space-y-8">
             {/* Related Blogs */}
-            <div className="bg-white rounded-lg p-6 shadow-sm">
-              <h3 className="font-bold text-gray-900 text-lg mb-4">RELATED BLOGS</h3>
-              <div className="space-y-6">
-                <BlogCard
-                  title="The 15 Secrets That You Should Know About Running Club"
-                  excerpt="How to avoid the most common beginner running mistakes..."
-                  imageUrl="https://images.unsplash.com/photo-1506126613408-eca07ce68773?ixlib=rb-4.0.3&auto=format&fit=crop&w=400&q=80"
-                  readMoreLink="#"
-                  size="small"
-                />
-                <BlogCard
-                  title="The 15 Secrets That You Should Know About Running Club"
-                  excerpt="Tips for getting out there and improving technique..."
-                  imageUrl="https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?ixlib=rb-4.0.3&auto=format&fit=crop&w=400&q=80"
-                  readMoreLink="#"
-                  size="small"
-                />
-                <BlogCard
-                  title="The 15 Secrets That You Should Know About Running Club"
-                  excerpt="Learn about the best gear to get you started running..."
-                  imageUrl="https://images.unsplash.com/photo-1486739985386-d4fae04ca6f7?ixlib=rb-4.0.3&auto=format&fit=crop&w=400&q=80"
-                  readMoreLink="#"
-                  size="small"
-                />
+            {related.length > 0 && (
+              <div className="bg-white rounded-lg p-6 shadow-sm">
+                <h3 className="font-bold text-gray-900 text-lg mb-4">RELATED BLOGS</h3>
+                <div className="space-y-6">
+                  {related.map(post => (
+                    <BlogCard
+                      key={post.id}
+                      title={post.title}
+                      excerpt={post.excerpt ?? ''}
+                      imageUrl={post.coverImage || '/sample.webp'}
+                      readMoreLink={`/blog/${post.slug}`}
+                      size="small"
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Social Links */}
             <SocialLinks />
