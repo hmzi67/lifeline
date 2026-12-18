@@ -45,7 +45,9 @@ export const AppDownload = ({ isLandingPage = false }) => {
                     <div className="flex flex-col gap-4 px-4">
                         {/* Google Play Button */}
                         <a
-                            href="#"
+                            href="https://play.google.com/store/apps/details?id=com.lifeline.health"
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="bg-black backdrop-blur-sm hover:bg-black/80 rounded-xl py-3 flex items-center space-x-3 justify-center cursor-pointer transition-all duration-300 shadow-lg border border-white/10 w-full h-[60px]"
                         >
                             <svg
@@ -109,7 +111,9 @@ export const AppDownload = ({ isLandingPage = false }) => {
 
                         {/* App Store Button */}
                         <a
-                            href="#"
+                            href="https://apps.apple.com/us/app/lifeline-fitness-app/id6816497285"
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="bg-black backdrop-blur-sm hover:bg-black/80 rounded-xl py-3 flex items-center justify-center space-x-3 cursor-pointer transition-all duration-300 shadow-lg border border-white/10 w-full h-[60px]"
                         >
                             <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="white">
@@ -163,7 +167,9 @@ export const AppDownload = ({ isLandingPage = false }) => {
 
                                 {/* Google Play Button */}
                                 <a
-                                    href="#"
+                                    href="https://play.google.com/store/apps/details?id=com.lifeline.health"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
                                     className="bg-black backdrop-blur-sm hover:bg-black/80 flex-1 rounded-xl px-3 sm:px-4 md:px-6 py-2.5 md:py-3 flex items-center space-x-2 md:space-x-3 justify-center cursor-pointer transition-all duration-300 shadow-lg border border-white/10 hover:border-white/20 group"
                                 >
                                     <svg
@@ -226,7 +232,9 @@ export const AppDownload = ({ isLandingPage = false }) => {
 
                                 {/* App Store Button */}
                                 <a
-                                    href="#"
+                                    href="https://apps.apple.com/us/app/lifeline-fitness-app/id6816497285"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
                                     className="bg-black backdrop-blur-sm hover:bg-black/80 flex-1 rounded-xl px-3 sm:px-4 md:px-6 py-2.5 md:py-3 flex items-center justify-center space-x-2 md:space-x-3 cursor-pointer transition-all duration-300 shadow-lg border border-white/10 hover:border-white/20 group"
                                 >
                                     <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 sm:w-6 sm:h-6 md:w-8 md:h-8 flex-shrink-0 group-hover:scale-105 transition-transform" viewBox="0 0 24 24" fill="currentColor">
