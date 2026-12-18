@@ -7,6 +7,7 @@ import { handlePlanChargeRefunded } from '../services/planRefundService.js';
 import { applyDiscount, CouponError, findUsableCoupon, recordCouponUsage } from '../services/couponService.js';
 import { findActiveAppStoreLicense } from '../services/subscriptionAccessService.js';
 import { chooseDiscount, findPendingReferral, recordReferralDiscount } from '../services/referralService.js';
+import { isMissingInStripe } from '../utils/stripeErrors.js';
 
 let stripeClient: Stripe | null = null;
 
@@ -62,7 +63,14 @@ const getOrCreateStripeCustomer = async (stripe: Stripe, userId: string): Promis
   });
 
   const existingCustomerId = (existingPayment as any)?.stripeCustomerId;
-  if (existingCustomerId) return existingCustomerId;
+  if (existingCustomerId) {
+    try {
+      const existing = await stripe.customers.retrieve(existingCustomerId);
+      if (!existing.deleted) return existingCustomerId;
+    } catch (error) {
+      if (!isMissingInStripe(error)) throw error;
+    }
+  }
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -276,7 +284,17 @@ const settleEarlierCheckouts = async (
 
   let result: EarlierCheckout = { status: 'none' };
   for (const payment of open) {
-    const intent = await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId!);
+    const intent = await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId!).catch(error => {
+      if (isMissingInStripe(error)) return null;
+      throw error;
+    });
+    if (!intent) {
+      await prisma.subscriptionPayment.updateMany({
+        where: { id: payment.id, status: 'PENDING' },
+        data: { status: 'FAILED' },
+      });
+      continue;
+    }
     if (intent.status === 'succeeded') {
       await finalizePaidAccess(stripe, payment.id, intent);
       result = { status: 'paid' };
@@ -689,6 +707,8 @@ export const processDueTrialCharges = async (): Promise<void> => {
           payment_method: payment.stripePaymentMethodId!,
           confirm: true,
           off_session: true,
+          // Without this, a Dashboard with redirect methods enabled rejects the confirm for lacking a return_url.
+          payment_method_types: ['card'],
           metadata: {
             userId: payment.userId || '',
             pricingPlanId: payment.pricingPlanId || '',
@@ -750,6 +770,12 @@ export const handleStripeWebhook = async (req: Request, res: Response) => {
     });
   }
 
+  // An empty secret still verifies signatures made with an empty key, so anyone could forge events.
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    return res.status(503).json({ error: 'Stripe not configured', message: 'Set STRIPE_WEBHOOK_SECRET to enable webhooks' });
+  }
+
   const sig = req.headers['stripe-signature'];
 
   if (!sig) {
@@ -762,7 +788,7 @@ export const handleStripeWebhook = async (req: Request, res: Response) => {
     event = stripe.webhooks.constructEvent(
       req.body,
       sig,
-      process.env.STRIPE_WEBHOOK_SECRET || ''
+      webhookSecret
     );
   } catch (err) {
     console.error('Webhook signature verification failed:', err);

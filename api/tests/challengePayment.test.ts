@@ -216,6 +216,16 @@ describe('Stripe checkout', () => {
       }));
     });
 
+    it('replaces a saved intent the live account does not know', async () => {
+      await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+      stripe.paymentIntents.retrieve.mockRejectedValueOnce(Object.assign(new Error('No such object'), { code: 'resource_missing' }));
+
+      await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
+
+      expect(fees[0].status).toBe('FAILED');
+      expect(stripe.paymentIntents.create).toHaveBeenCalledTimes(2);
+    });
+
     it('refuses while the first payment is still processing', async () => {
       await startStripeCheckout(stripe as any, 'challenge-1', 'user-1');
       stripe.paymentIntents.retrieve.mockResolvedValueOnce({ id: 'pi_1', status: 'processing', amount: 700 });

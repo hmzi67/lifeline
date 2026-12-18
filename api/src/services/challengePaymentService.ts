@@ -6,6 +6,7 @@ import { challengePhase, isChallengeVisible } from './challengeTimeline.js';
 import { JOIN_STATUS } from './challengeJoin.js';
 import { notifyUser } from './notificationService.js';
 import { challengeScreen, CHALLENGES_SCREEN } from '../utils/notificationScreens.js';
+import { isMissingInStripe } from '../utils/stripeErrors.js';
 
 /** Lengths a user can choose for a challenge they submit (1 day added 2026-12-03). */
 export const CHALLENGE_DURATIONS = [1, 7, 14, 30] as const;
@@ -192,22 +193,25 @@ export const startStripeCheckout = async (
     orderBy: { createdAt: 'desc' },
   });
   if (open?.providerReference) {
-    const intent = await stripe.paymentIntents.retrieve(open.providerReference);
-    if (intent.status === 'succeeded' && intent.amount === Math.round(Number(open.amount) * 100)) {
+    const intent = await stripe.paymentIntents.retrieve(open.providerReference).catch((error) => {
+      if (isMissingInStripe(error)) return null;
+      throw error;
+    });
+    if (intent?.status === 'succeeded' && intent.amount === Math.round(Number(open.amount) * 100)) {
       await finalizeFee(open.id);
       return { alreadyPaid: true, amount: Number(open.amount), currency: 'usd' };
     }
-    if (intent.status === 'processing') {
+    if (intent?.status === 'processing') {
       throw new ChallengePaymentError(
         'Your payment for this challenge is still being processed. You will be added once it goes through.',
         409,
       );
     }
-    if (PAYABLE_INTENT_STATES.has(intent.status) && intent.amount === amountCents) {
+    if (intent && PAYABLE_INTENT_STATES.has(intent.status) && intent.amount === amountCents) {
       return { clientSecret: intent.client_secret, paymentIntentId: intent.id, amount: pricing.price, currency: 'usd' };
     }
     // Cancelled, or the price has changed since: retire it so it can never be confirmed later.
-    if (PAYABLE_INTENT_STATES.has(intent.status)) {
+    if (intent && PAYABLE_INTENT_STATES.has(intent.status)) {
       await stripe.paymentIntents.cancel(intent.id).catch(() => undefined);
     }
     await prisma.challengeFee.updateMany({ where: { id: open.id, status: 'PENDING' }, data: { status: 'FAILED' } });

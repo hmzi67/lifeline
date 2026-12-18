@@ -116,3 +116,20 @@ describe('buying a subscription more than once', () => {
     expect(years(licenses[1].expiresAt)).toBeCloseTo(2, 1);
   });
 });
+
+describe('switching from test keys to live keys', () => {
+  it('replaces a saved customer and checkout the live account does not know', async () => {
+    payments = [{ id: 'old', status: 'PENDING', pricingPlanId: 'plan-1', stripeCustomerId: 'cus_test', stripePaymentIntentId: 'pi_test' }];
+    mockPrisma.subscriptionPayment.findFirst.mockImplementationOnce(async () => null) // no running trial
+      .mockImplementationOnce(async () => payments[0]); // saved customer
+    const missing = Object.assign(new Error('No such object'), { code: 'resource_missing' });
+    mockStripe.paymentIntents.retrieve.mockRejectedValueOnce(missing);
+    mockStripe.customers.retrieve.mockRejectedValueOnce(missing);
+
+    const res = await buy();
+
+    expect(res.statusCode).toBe(200);
+    expect(payments[0].status).toBe('FAILED');
+    expect(mockStripe.customers.create).toHaveBeenCalledTimes(1);
+  });
+});

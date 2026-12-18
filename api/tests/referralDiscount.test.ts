@@ -109,7 +109,7 @@ const mockDb: any = {
 mockDb.$transaction = jest.fn(async (arg: any) => (typeof arg === 'function' ? arg(mockDb) : Promise.all(arg)));
 
 const mockStripe = {
-  customers: { create: jest.fn(async () => ({ id: 'cus_1' })) },
+  customers: { create: jest.fn(async () => ({ id: 'cus_1' })), retrieve: jest.fn(async () => ({ id: 'cus_1' })) },
   paymentMethods: { retrieve: jest.fn(async () => ({ id: 'pm', type: 'card', card: {} })) },
   paymentIntents: {
     create: jest.fn(async (args: any) => {

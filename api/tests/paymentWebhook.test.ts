@@ -238,3 +238,17 @@ describe('Stripe webhook entitlement provisioning', () => {
     });
   });
 });
+
+describe('Stripe webhook without a signing secret', () => {
+  it('rejects every event, since an empty secret would accept forged ones', async () => {
+    delete process.env.STRIPE_WEBHOOK_SECRET;
+    mockStripe.webhooks.constructEvent.mockClear();
+    const response = createResponse();
+
+    await handleStripeWebhook({ headers: { 'stripe-signature': 'forged' }, body: Buffer.from('event') } as any, response);
+    process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test';
+
+    expect(response.status).toHaveBeenCalledWith(503);
+    expect(mockStripe.webhooks.constructEvent).not.toHaveBeenCalled();
+  });
+});
