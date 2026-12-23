@@ -259,3 +259,21 @@ export const sendEventCertificateEmail = async (
     attachments: [{ filename: 'Lifeline-Certificate.pdf', content: pdf, contentType: 'application/pdf' }],
   });
 };
+
+/** Tells the company that someone applied for a job. Details and CV stay in the admin panel. Throws when sending fails. */
+export const sendNewApplicationEmail = async (jobTitle: string, applicant: string): Promise<void> => {
+  const adminUrl = process.env.ADMIN_URL || 'https://admin.makelifeline.com';
+  await createTransporter({ quiet: true }).sendMail({
+    from: { name: process.env.EMAIL_FROM_NAME || 'Lifeline', address: process.env.EMAIL_FROM_EMAIL || 'no-reply@yourapp.com' },
+    to: process.env.CAREERS_EMAIL || 'info@makelifeline.com',
+    subject: `New application: ${jobTitle}`,
+    html: `
+      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #2C374D; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <h1 style="font-size: 22px;">New job application</h1>
+        <p><strong>${escapeHtml(applicant)}</strong> applied for <strong>${escapeHtml(jobTitle)}</strong>.</p>
+        <p>To see the answers and the CV, open <a href="${escapeHtml(adminUrl)}">the admin panel</a> and go to Careers.</p>
+      </body>
+    `,
+    text: `${applicant} applied for ${jobTitle}.\n\nTo see the answers and the CV, open the admin panel (${adminUrl}) and go to Careers.`,
+  });
+};

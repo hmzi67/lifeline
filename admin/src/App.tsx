@@ -7,8 +7,10 @@ import { navigationItems } from '@/components/constants';
 import { useAuthStore } from '@/store/useAuthStore';
 import { authService } from '@/services/authService';
 import { BulkUploadProgressCard } from '@/components/shared/BulkUploadProgressCard';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { useBulkUploadStore } from '@/store/useBulkUploadStore';
 import type { BulkKind } from '@/lib/bulkMedia';
+import { confirmLeave } from '@/hooks/useUnsavedChanges';
 
 // Each section is its own chunk, so the login screen doesn't download the whole panel.
 const DashboardComponent = lazy(() => import('@/components/dashboard').then((m) => ({ default: m.DashboardComponent })));
@@ -31,6 +33,7 @@ const CouponComponent = lazy(() => import('@/components/pages/CouponComponent'))
 const ReferralComponent = lazy(() => import('@/components/pages/ReferralComponent'));
 const DoctorComponent = lazy(() => import('@/components/pages/DoctorComponent'));
 const CertificateEventComponent = lazy(() => import('@/components/pages/CertificateEventComponent'));
+const CareersComponent = lazy(() => import('@/components/pages/CareersComponent'));
 
 const SectionFallback = () => (
     <div className="flex items-center justify-center h-64">
@@ -53,13 +56,15 @@ const AdminLayout: React.FC = () => {
     const [activeNav, setActiveNavState] = useState<string>('dashboard');
     const [sidebarOpen, setSidebarOpen] = useState<boolean>(isWideScreen);
 
-    const setActiveNav = (nav: string) => {
+    const setActiveNav = async (nav: string) => {
+        if (nav !== activeNav && !(await confirmLeave())) return;
         setActiveNavState(nav);
         if (!isWideScreen()) setSidebarOpen(false);
     };
 
     // The floating card's "View details": go to that section and open its Bulk Upload page.
-    const openBulkUpload = (kind: BulkKind) => {
+    const openBulkUpload = async (kind: BulkKind) => {
+        if (!(await confirmLeave())) return;
         useBulkUploadStore.getState().requestOpen(kind);
         setActiveNav(BULK_NAV[kind]);
     };
@@ -106,6 +111,8 @@ const AdminLayout: React.FC = () => {
                 return <ReferralComponent />;
             case 'certificate-events':
                 return <CertificateEventComponent />;
+            case 'careers':
+                return <CareersComponent />;
             default:
                 return <DashboardComponent />;
         }
@@ -127,6 +134,7 @@ const AdminLayout: React.FC = () => {
                 </div>
             </main>
             <BulkUploadProgressCard onOpen={openBulkUpload} />
+            <ConfirmDialog />
         </div>
     );
 };

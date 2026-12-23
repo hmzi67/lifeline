@@ -24,6 +24,7 @@ const PAGES: Record<string, { title: string; description: string }> = {
     description: "Join the LifeLine affiliate program and earn by sharing personalized fitness and diet plans.",
   },
   "/contact": { title: "Contact – LifeLine", description: "Get in touch with the LifeLine team for help or questions." },
+  "/careers": { title: "Careers – LifeLine", description: "See the open positions at LifeLine and apply online." },
   "/support": { title: "Support – LifeLine", description: "Help with your LifeLine account, subscription and app." },
   "/app": {
     title: "LifeLine App",
