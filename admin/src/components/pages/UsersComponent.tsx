@@ -63,6 +63,7 @@ import type { UserProfile } from '@/types/user.types';
 import UserDetailsBody from './UserDetailsBody';
 import UserActivityList from './UserActivityList';
 import { isPasswordLengthValid, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@/lib/passwordPolicy';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 const columnHelper = createColumnHelper<UserProfile>();
 
@@ -172,9 +173,12 @@ const UsersComponent: React.FC = () => {
     };
 
     const handleDeleteUser = async (userId: string) => {
-        if (!confirm('Are you sure you want to delete this user? This action cannot be undone.')) {
-            return;
-        }
+        const yes = await confirmDialog({
+            title: 'Delete this user?',
+            description: 'This cannot be undone.',
+            action: 'Delete',
+        });
+        if (!yes) return;
 
         setIsDeletingUser(true);
         try {
@@ -223,10 +227,17 @@ const UsersComponent: React.FC = () => {
     // Suspended people are signed out of the app and site and can't sign in until reactivated.
     const handleToggleSuspended = async (user: UserProfile) => {
         const suspend = !isSuspended(user);
-        const question = suspend
-            ? `Suspend ${user.username || user.email}? They are signed out of the app and can't sign in until you reactivate them.`
-            : `Reactivate ${user.username || user.email}? They can sign in again.`;
-        if (!user.id || !confirm(question)) return;
+        if (!user.id) return;
+        const name = user.username || user.email;
+        const yes = await confirmDialog({
+            title: suspend ? 'Suspend this user?' : 'Reactivate this user?',
+            description: suspend
+                ? `${name} will be signed out of the app and can't sign in until you reactivate them.`
+                : `${name} will be able to sign in again.`,
+            action: suspend ? 'Suspend' : 'Reactivate',
+            safe: !suspend,
+        });
+        if (!yes) return;
         try {
             const response = await userService.updateUser(user.id, { status: suspend ? 'suspended' : 'active' });
             const updated = response.data.user;

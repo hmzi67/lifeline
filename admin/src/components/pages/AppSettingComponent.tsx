@@ -3,6 +3,7 @@ import { Settings } from 'lucide-react';
 import { CrudTable, type Column } from '@/components/shared/CrudTable';
 import { FormModal, type FormField } from '@/components/shared/FormModal';
 import { CrudService, handleApiError } from '@/services/crudService';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 interface AppSetting {
     id: string;
@@ -50,9 +51,12 @@ const AppSettingComponent: React.FC = () => {
     };
 
     const handleDelete = async (setting: AppSetting) => {
-        if (!window.confirm(`Are you sure you want to delete the setting "${setting.key}"?`)) {
-            return;
-        }
+        const yes = await confirmDialog({
+            title: 'Delete this setting?',
+            description: `"${setting.key}" will be deleted. This cannot be undone.`,
+            action: 'Delete',
+        });
+        if (!yes) return;
 
         try {
             await appSettingService.delete(setting.id);

@@ -4,6 +4,7 @@ import { CrudTable, type Column } from '@/components/shared/CrudTable';
 import { FormModal, type FormField } from '@/components/shared/FormModal';
 import { CrudService, handleApiError } from '@/services/crudService';
 import api from '@/lib/axios';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -79,7 +80,12 @@ const ReferralComponent: React.FC = () => {
     };
 
     const handleDelete = async (code: ReferralCode) => {
-        if (!window.confirm(`Delete referral code "${code.code}"? This cannot be undone.`)) return;
+        const yes = await confirmDialog({
+            title: 'Delete this referral code?',
+            description: `"${code.code}" will be deleted. This cannot be undone.`,
+            action: 'Delete',
+        });
+        if (!yes) return;
         try {
             await referralService.delete(code.id);
             fetchData();

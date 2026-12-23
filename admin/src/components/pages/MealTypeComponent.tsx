@@ -3,6 +3,7 @@ import { Utensils } from 'lucide-react';
 import { CrudTable, type Column } from '@/components/shared/CrudTable';
 import { FormModal, type FormField } from '@/components/shared/FormModal';
 import { CrudService, handleApiError } from '@/services/crudService';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 interface MealType {
     id: string;
@@ -51,9 +52,12 @@ const MealTypeComponent: React.FC = () => {
     };
 
     const handleDelete = async (mealType: MealType) => {
-        if (!window.confirm(`Are you sure you want to delete "${mealType.name}"?`)) {
-            return;
-        }
+        const yes = await confirmDialog({
+            title: 'Delete this meal type?',
+            description: `"${mealType.name}" will be deleted. This cannot be undone.`,
+            action: 'Delete',
+        });
+        if (!yes) return;
 
         try {
             await mealTypeService.delete(mealType.id);

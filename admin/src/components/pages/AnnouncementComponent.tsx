@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import api from '@/lib/axios';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 interface Announcement {
     title: string;
@@ -54,7 +55,13 @@ const AnnouncementComponent: React.FC = () => {
             setError('A title is required.');
             return;
         }
-        if (!window.confirm(`Send "${title.trim()}" to all app users? This can't be undone.`)) return;
+        const yes = await confirmDialog({
+            title: 'Send to all app users?',
+            description: `"${title.trim()}" will be sent to every app user. This cannot be undone.`,
+            action: 'Send',
+            safe: true,
+        });
+        if (!yes) return;
         setSending(true);
         try {
             const res = await api.post('/admin/notifications/broadcast', {

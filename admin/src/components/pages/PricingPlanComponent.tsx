@@ -3,6 +3,7 @@ import { CreditCard, DollarSign, Calendar, ToggleLeft, ToggleRight, Star, Hash, 
 import { CrudTable, type Column } from '@/components/shared/CrudTable';
 import { FormModal, type FormField } from '@/components/shared/FormModal';
 import { CrudService, handleApiError } from '@/services/crudService';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -66,7 +67,12 @@ const PricingPlanComponent: React.FC = () => {
     };
 
     const handleDelete = async (plan: PricingPlan) => {
-        if (!window.confirm(`Archive plan "${plan.name}"? It will no longer be available for new purchases.`)) return;
+        const yes = await confirmDialog({
+            title: 'Archive this plan?',
+            description: `"${plan.name}" will no longer be available for new purchases.`,
+            action: 'Archive',
+        });
+        if (!yes) return;
         try {
             await pricingPlanService.delete(plan.id);
             fetchPlans();

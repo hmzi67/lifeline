@@ -3,6 +3,7 @@ import { FileText, Plus, Loader2, AlertCircle, Edit, Trash2, Eye, Calendar, User
 import { Button } from '@/components/ui/button';
 import api from '@/lib/axios';
 import BlogEditor from './BlogEditor';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 interface Blog {
     id: string;
@@ -78,9 +79,12 @@ const BlogComponent: React.FC = () => {
     };
 
     const handleDelete = async (id: string) => {
-        if (!window.confirm('Are you sure you want to delete this blog?')) {
-            return;
-        }
+        const yes = await confirmDialog({
+            title: 'Delete this blog?',
+            description: 'This cannot be undone.',
+            action: 'Delete',
+        });
+        if (!yes) return;
 
         try {
             await api.delete(`/blogs/${id}`);

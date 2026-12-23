@@ -9,6 +9,7 @@ import api from '@/lib/axios';
 import { MediaUploadField } from '@/components/shared/MediaUploadField';
 import { AudioPlayButton } from '@/components/shared/AudioPlayButton';
 import { useBulkOpenRequest } from '@/store/useBulkUploadStore';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 interface SleepStory {
@@ -309,7 +310,12 @@ const SleepStoriesComponent: React.FC = () => {
     };
 
     const handleDelete = async (id: string) => {
-        if (!window.confirm('Are you sure you want to delete this sleep story?')) return;
+        const yes = await confirmDialog({
+            title: 'Delete this sleep story?',
+            description: 'This cannot be undone.',
+            action: 'Delete',
+        });
+        if (!yes) return;
         try {
             await api.delete(`/sleep-stories/${id}`);
             fetchStories();

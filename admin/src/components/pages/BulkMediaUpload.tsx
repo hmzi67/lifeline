@@ -13,6 +13,7 @@ import {
 } from '@/lib/bulkMedia';
 import { listDriveLink } from '@/services/driveImport';
 import { type FileRun, loadExistingItems, runCounts, useBulkUploadStore } from '@/store/useBulkUploadStore';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 export { loadExistingItems };
 
@@ -233,7 +234,12 @@ const BulkMediaUpload: React.FC<BulkMediaUploadProps> = ({ kind, onDone, readDur
 
     const removeExtraCopies = async () => {
         const names = duplicates.map(items => `${items[0].title} (${items.length})`).join('\n');
-        if (!window.confirm(`Delete ${extraCopies} extra ${extraCopies === 1 ? 'copy' : 'copies'}, keeping one of each?\n\n${names}\n\nThis can't be undone.`)) return;
+        const yes = await confirmDialog({
+            title: `Delete ${extraCopies} extra ${extraCopies === 1 ? 'copy' : 'copies'}?`,
+            description: `One of each is kept. This cannot be undone.\n\n${names}`,
+            action: 'Delete',
+        });
+        if (!yes) return;
         setCleaning(true);
         setCleanResult('');
         let removed = 0;

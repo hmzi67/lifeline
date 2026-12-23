@@ -8,6 +8,7 @@ import { FormModal, type FormField } from '@/components/shared/FormModal';
 import { CrudService, handleApiError } from '@/services/crudService';
 import api from '@/lib/axios';
 import { Button } from '@/components/ui/button';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // What a paid challenge can cost, in USD. Each price is an App Store product (challenge_usd_<price>),
 // so only these can be sold on iOS; keep in step with CHALLENGE_PRICES in the API.
@@ -501,7 +502,14 @@ const ReportsTab: React.FC<{ onChange: () => void }> = ({ onChange }) => {
     useEffect(() => { fetchReports(); }, [fetchReports]);
 
     const resolve = async (item: ReportedChallenge, action: 'remove' | 'dismiss') => {
-        if (action === 'remove' && !window.confirm(`Remove "${item.challenge.name}"? Users will no longer see it.`)) return;
+        if (action === 'remove') {
+            const yes = await confirmDialog({
+                title: 'Remove this challenge?',
+                description: `Users will no longer see "${item.challenge.name}".`,
+                action: 'Remove',
+            });
+            if (!yes) return;
+        }
         setActionLoading(item.challenge.id);
         try {
             await api.patch(`/challenges/${item.challenge.id}/reports`, { action });
@@ -695,7 +703,12 @@ const ChallengeComponent: React.FC = () => {
     const handleEdit = (challenge: Challenge) => { setEditingChallenge(challenge); setIsModalOpen(true); };
 
     const handleDelete = async (challenge: Challenge) => {
-        if (!window.confirm(`Are you sure you want to delete "${challenge.name}"?`)) return;
+        const yes = await confirmDialog({
+            title: 'Delete this challenge?',
+            description: `"${challenge.name}" will be deleted. This cannot be undone.`,
+            action: 'Delete',
+        });
+        if (!yes) return;
         try {
             await challengeService.delete(challenge.id);
             fetchChallenges();
