@@ -26,6 +26,8 @@ const formField = z
     /** Number questions only. Without a `min` the lowest answer is 0. */
     min: numberLimit,
     max: numberLimit,
+    /** Asked only when the earlier question `id` was answered with `value`. */
+    showIf: z.object({ id: z.string().max(64), value: cleaned(z.string().min(1).max(150)) }).optional(),
   })
   .superRefine((field, ctx) => {
     if (field.type === 'number' && field.max !== undefined && (field.min ?? 0) > field.max) {
@@ -42,7 +44,17 @@ export type FormField = z.infer<typeof formField>;
 export const formFieldsSchema = z
   .array(formField)
   .max(40, 'A form can have at most 40 questions')
-  .refine((fields) => new Set(fields.map((field) => field.id)).size === fields.length, 'Two questions have the same id');
+  .refine((fields) => new Set(fields.map((field) => field.id)).size === fields.length, 'Two questions have the same id')
+  .superRefine((fields, ctx) => {
+    fields.forEach(({ label, showIf }, index) => {
+      if (!showIf) return;
+      const parent = fields.slice(0, index).find((field) => field.id === showIf.id);
+      const values = parent?.type === 'yes_no' ? ['yes', 'no'] : parent?.type === 'select' ? parent.options ?? [] : [];
+      if (!values.includes(showIf.value)) {
+        ctx.addIssue({ code: 'custom', path: [index, 'showIf'], message: `"${label}": "Show only when" must use an answer of an earlier yes/no or choose-one question` });
+      }
+    });
+  });
 
 const jobFields = {
   title: cleaned(z.string().min(1, 'Title is required').max(150, 'Title must be at most 150 characters')),

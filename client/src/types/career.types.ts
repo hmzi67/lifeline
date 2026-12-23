@@ -11,6 +11,8 @@ export interface FormField {
   /** Number questions only. Without a `min` the lowest answer is 0. */
   min?: number;
   max?: number;
+  /** Asked only when the earlier question `id` was answered with `value`. */
+  showIf?: { id: string; value: string };
 }
 
 export interface JobSummary {

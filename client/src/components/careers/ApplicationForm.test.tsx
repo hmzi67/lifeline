@@ -124,6 +124,37 @@ describe('ApplicationForm', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it('asks a question only when the one it hangs on has the right answer', async () => {
+    api.post.mockResolvedValue({ data: { success: true } });
+    setup({
+      resumeMode: 'hidden',
+      formFields: [
+        { id: 'student', label: 'Student', type: 'yes_no', required: true },
+        { id: 'uni', label: 'University', type: 'select', required: true, options: ['NUST', 'Other'], showIf: { id: 'student', value: 'yes' } },
+        { id: 'uniName', label: 'Its name', type: 'short_text', required: true, showIf: { id: 'uni', value: 'Other' } },
+      ],
+    });
+    type(/^Full name/, 'Sara Khan');
+    type(/^Email/, 'sara@example.com');
+    fireEvent.click(input(/^I confirm/));
+    expect(screen.queryByLabelText(/^University/)).toBeNull();
+
+    fireEvent.click(input(/^Yes$/));
+    expect(screen.queryByLabelText(/^Its name/)).toBeNull();
+    type(/^University/, 'Other');
+    expect(input(/^Its name/)).toBeTruthy();
+    submit();
+    expect(api.post).not.toHaveBeenCalled();
+
+    // Hiding the parent hides the whole chain, and none of it is needed or sent.
+    fireEvent.click(input(/^No$/));
+    expect(screen.queryByLabelText(/^University/)).toBeNull();
+    expect(screen.queryByLabelText(/^Its name/)).toBeNull();
+    submit();
+    await screen.findByText('Application sent');
+    expect(JSON.parse(api.post.mock.calls[0][1].get('answers'))).toEqual({ student: 'no' });
+  });
+
   it('needs the confirmation ticked', () => {
     setup();
     fillAll();

@@ -47,6 +47,7 @@ export const CareerApplications: React.FC<{ job: Job | null; onBack: () => void 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState<Set<string>>(new Set());
+    const [progress, setProgress] = useState<Record<string, number>>({});
     const latest = useRef(0);
 
     const load = useCallback(async (cursor?: string) => {
@@ -115,7 +116,16 @@ export const CareerApplications: React.FC<{ job: Job | null; onBack: () => void 
     };
 
     const download = (row: JobApplication) =>
-        run(row.id, async () => saveFile(await careerService.resume(row.id), row.resume!.fileName));
+        run(row.id, async () => {
+            const { fileName, size } = row.resume!;
+            const show = (loaded: number) => setProgress((prev) => ({ ...prev, [row.id]: Math.min(100, Math.floor((loaded / size) * 100)) }));
+            show(0);
+            try {
+                saveFile(await careerService.resume(row.id, show), fileName);
+            } finally {
+                setProgress(({ [row.id]: _done, ...rest }) => rest);
+            }
+        });
 
     const downloadList = () =>
         run('list', async () =>
@@ -181,7 +191,9 @@ export const CareerApplications: React.FC<{ job: Job | null; onBack: () => void 
                                 </select>
                                 {row.resume ? (
                                     <button type="button" disabled={busy.has(row.id)} onClick={() => download(row)} title={row.resume.fileName} aria-label={`Download CV of ${row.fullName}`} className={BUTTON_CLASS}>
-                                        <Download className="w-4 h-4" /> CV
+                                        {row.id in progress
+                                            ? <><Loader2 className="w-4 h-4 animate-spin" /> Downloading {progress[row.id]}%</>
+                                            : <><Download className="w-4 h-4" /> CV</>}
                                     </button>
                                 ) : (
                                     <span className="text-xs text-gray-500">No CV</span>

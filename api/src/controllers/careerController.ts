@@ -164,6 +164,9 @@ const readAnswers = (fields: FormField[], given: Record<string, unknown>) => {
   const answers: { id: string; label: string; type: string; value: string | string[] }[] = [];
   const errors: FieldError[] = [];
   for (const field of fields) {
+    // Not asked on the page. A question that was itself skipped has no answer here, so whatever hangs on it is skipped too.
+    const { showIf } = field;
+    if (showIf && !answers.some(({ id, value }) => id === showIf.id && value === showIf.value)) continue;
     // hasOwn: a question id may be "constructor" or another key every object inherits.
     let value = Object.hasOwn(given, field.id) ? given[field.id] : undefined;
     if (field.type === 'number' && typeof value === 'number') value = String(value);

@@ -215,6 +215,24 @@ describe('Job editor', () => {
         expect(await screen.findByText('Job saved.')).toBeTruthy();
     });
 
+    it('shows a question only for one answer of a question above it', async () => {
+        await openEditor();
+        expect(question(1).queryByLabelText('Show only when')).toBeNull();
+        click('Add question');
+        type(question(3).getByLabelText('Question text'), 'Area');
+        type(question(3).getByLabelText('Show only when'), 'city');
+        type(question(3).getByLabelText('is answered with'), 'Karachi');
+        click('Move question 3 up');
+        click('Save changes');
+        expect(await screen.findByText(/Question 2: "Show only when" needs an answer/)).toBeTruthy();
+        expect(api.put).not.toHaveBeenCalled();
+
+        click('Move question 2 down');
+        click('Save changes');
+        await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+        expect(api.put.mock.calls[0][1].formFields[2].showIf).toEqual({ id: 'city', value: 'Karachi' });
+    });
+
     it('keeps the limits of a number question, and refuses them the wrong way round', async () => {
         await openEditor();
         type(question(1).getByLabelText('Lowest answer allowed'), '5');
@@ -359,7 +377,7 @@ describe('Applications', () => {
         vi.useFakeTimers();
         await act(async () => click('Download CV of Ayesha Khan'));
 
-        expect(api.get).toHaveBeenLastCalledWith('/admin/careers/applications/app-1/resume', { responseType: 'blob' });
+        expect(api.get).toHaveBeenLastCalledWith('/admin/careers/applications/app-1/resume', { responseType: 'blob', onDownloadProgress: expect.any(Function) });
         expect(save.mock.contexts[0]).toMatchObject({ href: 'blob:cv', download: 'ayesha.pdf' });
         vi.advanceTimersByTime(60_000);
         expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:cv');
