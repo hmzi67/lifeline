@@ -121,6 +121,10 @@ const isWebUrl = (value: string) => {
   }
 };
 
+/** Everything that shows an answer escapes it; this keeps scripts and spam out of the data as well. */
+const HTML_TAG = /<[/!?]?[a-z]/i;
+const LINK = /https?:|www\./i;
+
 const MAX_ANSWER_LENGTH: Partial<Record<FormField['type'], number>> = { long_text: 5000, url: 2000 };
 
 /** What is wrong with a non-blank answer, or null when it fits its question. */
@@ -149,6 +153,8 @@ const answerProblem = (field: FormField, value: unknown): string | null => {
     case 'yes_no':
       return ['yes', 'no'].includes(value) ? null : 'Answer yes or no';
     default:
+      if (HTML_TAG.test(value)) return 'Use plain text only, without HTML code';
+      if (field.type === 'short_text' && LINK.test(value)) return 'Links are not allowed here';
       return /[\p{L}\p{N}]/u.test(value) && !/^(\p{L})\1{3,}$/iu.test(value) ? null : 'Please write a real answer';
   }
 };

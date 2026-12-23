@@ -8,8 +8,8 @@ export const RESUME_MODES = ['required', 'optional', 'hidden'] as const;
 export const APPLICATION_STATUSES = ['new', 'reviewing', 'shortlisted', 'rejected', 'hired'] as const;
 export const FIELD_TYPES = ['short_text', 'long_text', 'number', 'url', 'date', 'select', 'multi_select', 'yes_no'] as const;
 
-/** Trimmed, without NULs and lone surrogates: Postgres refuses to store either. */
-export const cleanText = (value: string) => value.replaceAll('\0', '').replace(/\p{Cs}/gu, '').trim();
+/** Trimmed, without lone surrogates and control characters (Postgres refuses NUL), or the overrides that make text read backwards. */
+export const cleanText = (value: string) => value.replace(/\p{Cs}|[^\P{Cc}\t\n\r]|[\u202d\u202e]/gu, '').trim();
 const cleaned = (rules: z.ZodString) => z.string().transform(cleanText).pipe(rules);
 
 const OPTION_TYPES: readonly string[] = ['select', 'multi_select'];
@@ -22,7 +22,7 @@ const formField = z
     type: z.enum(FIELD_TYPES),
     required: z.boolean(),
     helpText: cleaned(z.string().max(300, 'Help text can be at most 300 characters')).optional(),
-    options: z.array(cleaned(z.string().min(1, 'Options cannot be blank').max(150, 'An option can be at most 150 characters'))).max(50, 'A question can have at most 50 options').optional(),
+    options: z.array(cleaned(z.string().min(1, 'Options cannot be blank').max(150, 'An option can be at most 150 characters'))).max(500, 'A question can have at most 500 options').optional(),
     /** Number questions only. Without a `min` the lowest answer is 0. */
     min: numberLimit,
     max: numberLimit,

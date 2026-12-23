@@ -44,6 +44,8 @@ const answerError = (field: FormField, value: Answer): string | undefined => {
   }
   if (field.type === 'number') return numberError(value as string, field);
   if (field.type === 'url' && !/^https?:\/\/\S+\.\S+$/i.test(value as string)) return 'Please enter a full link starting with https://';
+  if (/_text$/.test(field.type) && /<[/!?]?[a-z]/i.test(value as string)) return 'Please use plain text only, without HTML code.';
+  if (field.type === 'short_text' && /https?:|www\./i.test(value as string)) return 'Links are not allowed here.';
   if (/_text$/.test(field.type) && (!/[\p{L}\p{N}]/u.test(value as string) || /^(\p{L})\1{3,}$/iu.test(value as string))) return 'Please write a real answer.';
   return undefined;
 };
@@ -95,8 +97,9 @@ const Field = ({ name, label, required, helpText, error, group, children }: Fiel
 };
 
 const INPUT_PROPS: Partial<Record<FormField['type'], React.ComponentProps<'input'>>> = {
+  short_text: { maxLength: 500 },
   number: { type: 'text', inputMode: 'decimal' },
-  url: { type: 'url', placeholder: 'https://' },
+  url: { type: 'url', placeholder: 'https://', maxLength: 2000 },
   date: { type: 'date' },
 };
 
@@ -114,7 +117,7 @@ const Question = ({ field, error }: { field: FormField; error?: string }) => {
       group={type === 'yes_no' || type === 'multi_select'}
     >
       {aria => {
-        if (type === 'long_text') return <textarea id={name} name={name} rows={5} required={required} className={INPUT_CLASS} {...aria} />;
+        if (type === 'long_text') return <textarea id={name} name={name} rows={5} maxLength={5000} required={required} className={INPUT_CLASS} {...aria} />;
         if (type === 'select') {
           return (
             <select id={name} name={name} required={required} defaultValue="" className={INPUT_CLASS} {...aria}>
@@ -272,14 +275,14 @@ export const ApplicationForm = ({ job }: { job: Job }) => {
       </h2>
 
       <Field name="fullName" label="Full name" required error={errors.fullName}>
-        {aria => <input type="text" id="fullName" name="fullName" autoComplete="name" required className={INPUT_CLASS} {...aria} />}
+        {aria => <input type="text" id="fullName" name="fullName" autoComplete="name" maxLength={150} required className={INPUT_CLASS} {...aria} />}
       </Field>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Field name="email" label="Email address" required error={errors.email}>
-          {aria => <input type="email" id="email" name="email" autoComplete="email" required className={INPUT_CLASS} {...aria} />}
+          {aria => <input type="email" id="email" name="email" autoComplete="email" maxLength={255} required className={INPUT_CLASS} {...aria} />}
         </Field>
         <Field name="phone" label="Phone" error={errors.phone}>
-          {aria => <input type="tel" id="phone" name="phone" autoComplete="tel" className={INPUT_CLASS} {...aria} />}
+          {aria => <input type="tel" id="phone" name="phone" autoComplete="tel" maxLength={40} className={INPUT_CLASS} {...aria} />}
         </Field>
       </div>
 
