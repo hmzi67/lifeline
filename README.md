@@ -50,8 +50,7 @@ The backend exposes JSON APIs under the `/api` prefix, while both frontends cons
 ├── admin/      # Admin frontend
 ├── ecosystem.config.cjs
 ├── DEPLOYMENT_STEPS.md
-├── API_FIELD_VERIFICATION.md
-└── http-test/
+└── API_FIELD_VERIFICATION.md
 ```
 
 ## Prerequisites
@@ -204,7 +203,6 @@ See [DEPLOYMENT_STEPS.md](DEPLOYMENT_STEPS.md) for the existing CloudPanel and V
 
 - [DEPLOYMENT_STEPS.md](DEPLOYMENT_STEPS.md)
 - [API_FIELD_VERIFICATION.md](API_FIELD_VERIFICATION.md)
-- [http-test/API_Test.http](http-test/API_Test.http)
 
 ## Troubleshooting
 
