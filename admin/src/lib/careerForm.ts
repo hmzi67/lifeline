@@ -27,7 +27,7 @@ export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
     reviewing: 'Reviewing',
     shortlisted: 'Shortlisted',
     rejected: 'Rejected',
-    hired: 'Hired',
+    hired: 'Selected',
 };
 
 export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {

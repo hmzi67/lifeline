@@ -8,13 +8,14 @@ class mockKnownError extends Error {
 }
 const mockPrisma: any = {
   jobPosting: { findMany: jest.fn(), findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
-  jobApplication: { findMany: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn(), groupBy: jest.fn(), count: jest.fn() },
+  jobApplication: { findMany: jest.fn(), create: jest.fn(), update: jest.fn(), updateMany: jest.fn(), delete: jest.fn(), groupBy: jest.fn(), count: jest.fn() },
   applicationResume: { findUnique: jest.fn() },
 };
 const mockResolveMx = jest.fn();
 jest.mock('node:dns/promises', () => ({ Resolver: jest.fn(() => ({ resolveMx: mockResolveMx })) }));
 const mockSendEmail = jest.fn();
-jest.mock('../src/services/emailService', () => ({ sendNewApplicationEmail: mockSendEmail }));
+const mockApplicantEmail = jest.fn();
+jest.mock('../src/services/emailService', () => ({ sendNewApplicationEmail: mockSendEmail, sendApplicantEmail: mockApplicantEmail }));
 jest.mock('@prisma/client', () => ({ PrismaClient: jest.fn(() => mockPrisma) }));
 
 const mockAuthorize = jest.fn(() => (_req: any, _res: any, next: any) => next());
@@ -59,6 +60,7 @@ beforeEach(() => {
   mockPrisma.jobApplication.count.mockResolvedValue(0);
   mockResolveMx.mockReset().mockResolvedValue([]);
   mockSendEmail.mockReset().mockResolvedValue(undefined);
+  mockApplicantEmail.mockReset().mockResolvedValue(undefined);
   mockPrisma.jobPosting.create.mockReset().mockImplementation(async ({ data }: any) => ({ id: 'job-1', ...data }));
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -247,13 +249,17 @@ describe('applying', () => {
     expect(mockPrisma.jobApplication.create).not.toHaveBeenCalled();
   });
 
-  it('emails the company, and still succeeds when that fails', async () => {
+  it('emails the company and the applicant, and still succeeds when that fails', async () => {
     mockSendEmail.mockRejectedValue(new Error('SMTP is down'));
+    mockApplicantEmail.mockRejectedValue(new Error('SMTP is down'));
     expect((await apply()).status).toBe(201);
     expect(mockSendEmail).toHaveBeenCalledWith('Chef', 'Ayesha Khan');
+    expect(mockApplicantEmail.mock.calls).toEqual([['received', { email: 'ayesha@example.com', fullName: 'Ayesha Khan', jobTitle: 'Chef', hasResume: false }]]);
     mockSendEmail.mockClear();
+    mockApplicantEmail.mockClear();
     await apply({ fullName: '1' });
     expect(mockSendEmail).not.toHaveBeenCalled();
+    expect(mockApplicantEmail).not.toHaveBeenCalled();
   });
 
   it.each(['{', '[]', 'null', '"text"'])('refuses answers sent as %s', async (answers) => {
@@ -547,9 +553,28 @@ describe('admin', () => {
     expect((await save({ min: 0, max: 50 })).body.data.formFields[0]).toMatchObject({ min: 0, max: 50 });
   });
 
+  it('emails an applicant once when they are selected, and says when that failed', async () => {
+    const select = async () => (await admin('PUT', '/applications/app-1', { status: 'hired' })).body;
+    mockPrisma.jobApplication.update.mockResolvedValue({ status: 'hired', email: 'a@example.com', fullName: 'Ali', job: { title: 'Chef' }, resume: null });
+    mockPrisma.jobApplication.updateMany.mockResolvedValue({ count: 1 });
+    expect((await select()).emailSent).toBe(true);
+    expect(mockPrisma.jobApplication.updateMany).toHaveBeenCalledWith({ where: { id: 'app-1', status: { not: 'hired' } }, data: { status: 'hired' } });
+    expect(mockApplicantEmail.mock.calls).toEqual([['selected', { email: 'a@example.com', fullName: 'Ali', jobTitle: 'Chef', hasResume: false }]]);
+
+    mockApplicantEmail.mockRejectedValue(new Error('SMTP is down'));
+    expect(await select()).toMatchObject({ success: true, data: { status: 'hired' }, emailSent: false });
+
+    // Already selected, by a second click or another admin.
+    mockApplicantEmail.mockClear();
+    mockPrisma.jobApplication.updateMany.mockResolvedValue({ count: 0 });
+    expect((await select()).emailSent).toBeUndefined();
+    expect(mockApplicantEmail).not.toHaveBeenCalled();
+  });
+
   it('changes and deletes an application, 404 when it is gone', async () => {
-    mockPrisma.jobApplication.update.mockResolvedValue({ id: 'app-1', status: 'hired' });
-    expect((await admin('PUT', '/applications/app-1', { status: 'hired' })).body.data.status).toBe('hired');
+    mockPrisma.jobApplication.update.mockResolvedValue({ id: 'app-1', status: 'rejected' });
+    expect((await admin('PUT', '/applications/app-1', { status: 'rejected' })).body).toEqual({ success: true, data: { id: 'app-1', status: 'rejected' } });
+    expect(mockApplicantEmail).not.toHaveBeenCalled();
     expect((await admin('PUT', '/applications/app-1', { status: 'nope' })).status).toBe(400);
 
     mockPrisma.jobApplication.delete.mockRejectedValue(new mockKnownError('P2025'));

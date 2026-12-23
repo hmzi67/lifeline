@@ -5,7 +5,8 @@ const isDevelopment = () => process.env.NODE_ENV !== 'production';
 
 // Create and configure the email transporter. `quiet` skips the SMTP transcript (a PDF attachment
 // would fill the console with base64).
-const createTransporter = ({ quiet = false } = {}) => {
+// `timeoutMs` is for callers that wait for the answer; nodemailer itself waits minutes.
+const createTransporter = ({ quiet = false, timeoutMs }: { quiet?: boolean; timeoutMs?: number } = {}) => {
   const EMAIL_HOST = process.env.EMAIL_HOST;
   const EMAIL_PORT = process.env.EMAIL_PORT;
   const EMAIL_USER = process.env.EMAIL_USER;
@@ -29,6 +30,7 @@ const createTransporter = ({ quiet = false } = {}) => {
     // SMTP transcripts include message bodies (one-time codes): development only.
     logger: isDevelopment() && !quiet,
     debug: isDevelopment() && !quiet,
+    ...(timeoutMs && { connectionTimeout: timeoutMs, greetingTimeout: timeoutMs, socketTimeout: timeoutMs }),
   });
 };
 
@@ -275,5 +277,67 @@ export const sendNewApplicationEmail = async (jobTitle: string, applicant: strin
       </body>
     `,
     text: `${applicant} applied for ${jobTitle}.\n\nTo see the answers and the CV, open the admin panel (${adminUrl}) and go to Careers.`,
+  });
+};
+
+export interface ApplicantEmail {
+  email: string;
+  fullName: string;
+  jobTitle: string;
+  hasResume: boolean;
+}
+
+/** To the applicant: "received" when they apply, "selected" when the admin picks them. Replies reach the company. Throws when sending fails. */
+export const sendApplicantEmail = async (
+  kind: 'received' | 'selected',
+  { email, fullName, jobTitle, hasResume }: ApplicantEmail,
+): Promise<void> => {
+  const { subject, heading, lines } = {
+    received: {
+      subject: 'We have received your application',
+      heading: 'Application received',
+      lines: [
+        'Thank you for applying to Lifeline. We have received your application.',
+        `Our team is reviewing your ${hasResume ? 'CV and answers' : 'application'} and will update you soon by email. You do not need to do anything for now.`,
+      ],
+    },
+    selected: {
+      subject: 'Congratulations! You have been selected',
+      heading: 'You have been selected',
+      lines: [
+        'Congratulations! We have reviewed your application and are happy to tell you that you have been selected.',
+        'Our team will contact you soon with the next steps. If you have a question, just reply to this email.',
+      ],
+    },
+  }[kind];
+
+  await createTransporter({ quiet: true, timeoutMs: 8000 }).sendMail({
+    from: { name: process.env.EMAIL_FROM_NAME || 'Lifeline', address: process.env.EMAIL_FROM_EMAIL || 'no-reply@yourapp.com' },
+    to: email,
+    replyTo: process.env.CAREERS_EMAIL || 'info@makelifeline.com',
+    subject: `${subject}: ${jobTitle}`,
+    html: `
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>${heading}</title>
+      </head>
+      <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #2C374D; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <div style="background: #1F7A7D; padding: 28px; text-align: center; border-radius: 10px 10px 0 0;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 26px;">${heading}</h1>
+        </div>
+        <div style="background: #ffffff; padding: 28px; border-radius: 0 0 10px 10px; border: 1px solid #E3E8EC;">
+          <p style="font-size: 18px; margin-top: 0;">Hi ${escapeHtml(fullName)},</p>
+          <p>${lines[0]}</p>
+          <p style="background: #F1F9F9; padding: 12px 16px; border-radius: 8px;">Position: <strong>${escapeHtml(jobTitle)}</strong></p>
+          <p>${lines[1]}</p>
+          <p style="margin-top: 28px; color: #4A4F4E; font-size: 14px;">Best regards,<br>The Lifeline Team</p>
+        </div>
+      </body>
+      </html>
+    `,
+    text: [`Hi ${fullName},`, lines[0], `Position: ${jobTitle}`, lines[1], 'Best regards,\nThe Lifeline Team'].join('\n\n'),
   });
 };
