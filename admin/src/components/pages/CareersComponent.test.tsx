@@ -325,11 +325,11 @@ describe('Applications', () => {
 
     it('saves a new status and deletes after confirmation', async () => {
         await openApplications();
-        api.put.mockResolvedValue(reply({ ...application, status: 'hired' }));
+        api.put.mockResolvedValue(reply({ ...application, status: 'rejected' }));
         const status = screen.getByLabelText('Status of Ayesha Khan') as HTMLSelectElement;
-        type(status, 'hired');
-        await waitFor(() => expect(status.value).toBe('hired'));
-        expect(api.put).toHaveBeenCalledWith('/admin/careers/applications/app-1', { status: 'hired' });
+        type(status, 'rejected');
+        await waitFor(() => expect(status.value).toBe('rejected'));
+        expect(api.put).toHaveBeenCalledWith('/admin/careers/applications/app-1', { status: 'rejected' });
 
         applications = () => ({ data: { data: [], nextCursor: null } });
         api.delete.mockResolvedValue({});
@@ -341,6 +341,21 @@ describe('Applications', () => {
         await answerDialog(/Ayesha Khan's application and CV/, 'Delete');
         expect(await screen.findByText('No applications yet.')).toBeTruthy();
         expect(api.delete).toHaveBeenCalledWith('/admin/careers/applications/app-1');
+    });
+
+    it('asks before selecting an applicant, and says when the email failed', async () => {
+        await openApplications();
+        api.put.mockResolvedValue({ data: { success: true, data: { ...application, status: 'hired' }, emailSent: false } });
+        const status = screen.getByLabelText('Status of Ayesha Khan') as HTMLSelectElement;
+        type(status, 'hired');
+        await answerDialog(/An email will go to ayesha@example.com/, 'Cancel');
+        expect(api.put).not.toHaveBeenCalled();
+        expect(status.value).toBe('new');
+        type(status, 'hired');
+        await answerDialog(/An email will go to ayesha@example.com/, 'Select and send email');
+        expect((await screen.findByRole('alert')).textContent).toMatch(/write to ayesha@example.com yourself/);
+        expect(status.value).toBe('hired');
+        expect(api.put).toHaveBeenCalledTimes(1);
     });
 
     it('loads the next page from the cursor', async () => {

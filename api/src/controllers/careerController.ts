@@ -5,7 +5,7 @@ import type { Prisma } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/database.js';
-import { sendNewApplicationEmail } from '../services/emailService.js';
+import { ApplicantEmail, sendApplicantEmail, sendNewApplicationEmail } from '../services/emailService.js';
 import { cursorArgs, cursorPage } from '../utils/pagination.js';
 import { APPLICATION_STATUSES, applicationUpdateBody, cleanText, FormField, jobCreateBody, jobUpdateBody } from '../validators/careerSchemas.js';
 
@@ -213,16 +213,25 @@ const MAX_PER_EMAIL_PER_DAY = 10;
 
 // A flood of applications must not use up the mail quota that password resets need.
 // shortcut: counted in this process, move to a shared store once the API runs as several.
-const MAX_ALERTS_PER_HOUR = 30;
-let alertTimes: number[] = [];
+const hourlyLimit = (max: number) => {
+  let times: number[] = [];
+  return () => {
+    const now = Date.now();
+    times = times.filter((time) => now - time < DAY_MS / 24);
+    return times.length < max && times.push(now) > 0;
+  };
+};
+const mayAlertCompany = hourlyLimit(30);
+// Higher: the company sees every application in the panel, the applicant has only this email.
+const mayConfirm = hourlyLimit(100);
 
-/** Tells the company about a new application. Never waited for: the application is already saved. */
-const alertCompany = (jobTitle: string, applicant: string) => {
-  const now = Date.now();
-  alertTimes = alertTimes.filter((time) => now - time < DAY_MS / 24);
-  if (alertTimes.length >= MAX_ALERTS_PER_HOUR) return;
-  alertTimes.push(now);
-  sendNewApplicationEmail(jobTitle, applicant).catch((error) => console.error('New application email failed:', errorCode(error) ?? error?.message));
+const logEmailFailure = (what: string) => (error: any) => console.error(`${what} email failed:`, errorCode(error) ?? error?.message);
+
+/** Tells the company and the applicant about a new application. Never waited for: the application is already saved. */
+const announceApplication = (applicant: ApplicantEmail) => {
+  if (mayAlertCompany()) sendNewApplicationEmail(applicant.jobTitle, applicant.fullName).catch(logEmailFailure('New application'));
+  if (mayConfirm()) sendApplicantEmail('received', applicant).catch(logEmailFailure('Application received'));
+  else console.error('Application received email skipped: over the hourly limit');
 };
 
 export const applyToJob = async (req: Request, res: Response) => {
@@ -275,7 +284,7 @@ export const applyToJob = async (req: Request, res: Response) => {
       data: { jobId: job.id, fullName, email, phone: phone || null, answers, ...(resume ? { resume: { create: resume } } : {}) },
       select: { id: true },
     });
-    alertCompany(job.title, fullName);
+    announceApplication({ email, fullName, jobTitle: job.title, hasResume: Boolean(resume) });
     // The global timeout answered during a slow save. Keep the row: a retry may already have been told it exists.
     if (res.headersSent) return;
     return res.status(201).json({ success: true, message: 'Your application has been sent' });
@@ -448,7 +457,7 @@ export const exportApplications = async (req: Request, res: Response) => {
     const lines = [
       ['Job', 'Name', 'Email', 'Phone', 'Status', 'Applied (PKT)', 'CV file', ...labels],
       ...rows.map((row, i) => [
-        row.job.title, row.fullName, row.email, row.phone ?? '', row.status, pkTime.format(row.createdAt), row.resume?.fileName ?? '',
+        row.job.title, row.fullName, row.email, row.phone ?? '', row.status === 'hired' ? 'selected' : row.status, pkTime.format(row.createdAt), row.resume?.fileName ?? '',
         ...labels.map((label) => answers[i].get(label) ?? ''),
       ]),
     ];
@@ -465,9 +474,18 @@ export const exportApplications = async (req: Request, res: Response) => {
 
 export const updateApplication = async (req: Request, res: Response) => {
   const { status } = req.body as z.infer<typeof applicationUpdateBody>;
+  const { id } = req.params;
   try {
-    const application = await prisma.jobApplication.update({ where: { id: req.params.id }, data: { status }, select: applicationFields });
-    return res.json({ success: true, data: application });
+    // Selecting tells the applicant, so only the request that really changed the status may send the email.
+    const selected = status === 'hired' && (await prisma.jobApplication.updateMany({ where: { id, status: { not: status } }, data: { status } })).count > 0;
+    const application = await prisma.jobApplication.update({ where: { id }, data: { status }, select: applicationFields });
+    if (!selected) return res.json({ success: true, data: application });
+
+    const { email, fullName, job, resume } = application;
+    const emailSent = await sendApplicantEmail('selected', { email, fullName, jobTitle: job.title, hasResume: Boolean(resume) })
+      .then(() => true, (error) => (logEmailFailure('Selected')(error), false));
+    if (res.headersSent) return;
+    return res.json({ success: true, data: application, emailSent });
   } catch (error) {
     if (errorCode(error) === 'P2025') return notFound(res, 'Application');
     return serverError(res, 'updateApplication', error, 'Could not update the application');

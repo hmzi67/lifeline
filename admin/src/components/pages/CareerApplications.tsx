@@ -93,13 +93,21 @@ export const CareerApplications: React.FC<{ job: Job | null; onBack: () => void 
         }
     };
 
-    const changeStatus = (row: JobApplication, next: ApplicationStatus) =>
+    const changeStatus = async (row: JobApplication, next: ApplicationStatus) => {
+        if (next === 'hired' && !(await confirmDialog({
+            title: `Select ${row.fullName}?`,
+            description: `An email will go to ${row.email} right away, saying they have been selected for "${row.job.title}".`,
+            action: 'Select and send email',
+            safe: true,
+        }))) return;
         run(row.id, async () => {
-            const updated = await careerService.updateApplication(row.id, next);
+            const { data: updated, emailSent } = await careerService.updateApplication(row.id, next);
             setRows((prev) => prev?.map((r) => (r.id === row.id ? { ...r, status: updated.status } : r)) ?? prev);
             // The row may no longer match the filter, and "load more" may be counting from it.
             if (status) await reload.current();
+            if (emailSent === false) setError(`${row.fullName} is selected, but the email may not have been sent. Please write to ${row.email} yourself.`);
         });
+    };
 
     const remove = async (row: JobApplication) => {
         const yes = await confirmDialog({

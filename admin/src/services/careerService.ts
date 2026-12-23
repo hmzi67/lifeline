@@ -95,8 +95,9 @@ export const careerService = {
             throw await readBlobError(err);
         }
     },
+    /** `emailSent` comes only when this change selected the applicant, who is then told by email. */
     updateApplication: async (id: string, status: ApplicationStatus) =>
-        (await api.put<ApiResponse<JobApplication>>(`/admin/careers/applications/${id}`, { status })).data.data,
+        (await api.put<ApiResponse<JobApplication> & { emailSent?: boolean }>(`/admin/careers/applications/${id}`, { status })).data,
     removeApplication: (id: string) => api.delete(`/admin/careers/applications/${id}`),
     /** `onProgress` gets the bytes received so far. */
     resume: async (id: string, onProgress: (loaded: number) => void): Promise<Blob> => {
