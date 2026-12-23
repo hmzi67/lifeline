@@ -23,6 +23,7 @@ import {
     type EventCertificate,
 } from '@/services/certificateEventService';
 import { formatPkDate, formatPkDateTime, formatPkWindow, isoToPk, isWithinWindow, pkToIso } from '@/lib/pkTime';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -107,7 +108,15 @@ export const EventCertificatesView: React.FC<{ event: CertificateEvent; onBack: 
     }, [waiting, load]);
 
     const resend = async (row: EventCertificate) => {
-        if (row.status === 'sent' && !window.confirm(`Send ${row.name}'s certificate to ${row.email} again?`)) return;
+        if (row.status === 'sent') {
+            const yes = await confirmDialog({
+                title: 'Send this certificate again?',
+                description: `${row.name}'s certificate will be sent to ${row.email} again.`,
+                action: 'Send again',
+                safe: true,
+            });
+            if (!yes) return;
+        }
         setResending((prev) => new Set(prev).add(row.id));
         setError('');
         setNotice('');
@@ -322,7 +331,12 @@ const CertificateEventComponent: React.FC = () => {
     };
 
     const handleDelete = async (event: CertificateEvent) => {
-        if (!window.confirm(`Delete event "${event.name}"? This cannot be undone.`)) return;
+        const yes = await confirmDialog({
+            title: 'Delete this event?',
+            description: `"${event.name}" will be deleted. This cannot be undone.`,
+            action: 'Delete',
+        });
+        if (!yes) return;
         try {
             await certificateEventService.remove(event.id);
             showToast('Event deleted.');

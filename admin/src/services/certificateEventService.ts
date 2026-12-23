@@ -39,7 +39,7 @@ const ENDPOINT = '/admin/certificate-events';
 const crud = new CrudService<CertificateEvent>(ENDPOINT);
 
 /** A blob request's error body is a Blob too: turn a JSON one back into `{ message }` for handleApiError. */
-const readBlobError = async (err: any) => {
+export const readBlobError = async (err: any) => {
     const data = err?.response?.data;
     if (typeof Blob !== 'undefined' && data instanceof Blob) {
         try {

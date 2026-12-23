@@ -24,7 +24,8 @@ import {
     CalendarDays,
     Bell,
     Sparkles,
-    Award
+    Award,
+    Briefcase
 } from 'lucide-react';
 import type { NavigationItem, StatData, DashboardData } from '@/types';
 
@@ -48,6 +49,7 @@ export const navigationItems: NavigationItem[] = [
     { id: 'coupons', label: 'Coupon Codes', icon: Ticket },
     { id: 'referralCodes', label: 'Referral Codes', icon: Link2 },
     { id: 'certificate-events', label: 'Event Certificates', icon: Award },
+    { id: 'careers', label: 'Careers', icon: Briefcase },
     { id: 'notifications', label: 'Notifications', icon: Bell },
 ];
 

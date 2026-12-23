@@ -3,6 +3,7 @@ import { Stethoscope, Phone, Ticket } from 'lucide-react';
 import { CrudTable, type Column } from '@/components/shared/CrudTable';
 import { FormModal, type FormField } from '@/components/shared/FormModal';
 import { CrudService, handleApiError } from '@/services/crudService';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -57,7 +58,12 @@ const DoctorComponent: React.FC = () => {
     }, []);
 
     const handleDelete = async (doctor: Doctor) => {
-        if (!window.confirm(`Delete doctor "${doctor.name}"?`)) return;
+        const yes = await confirmDialog({
+            title: 'Delete this doctor?',
+            description: `"${doctor.name}" will be deleted. This cannot be undone.`,
+            action: 'Delete',
+        });
+        if (!yes) return;
         try {
             await doctorService.delete(doctor.id);
             fetchDoctors();

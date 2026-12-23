@@ -15,6 +15,7 @@ import api from '@/lib/axios';
 import { parseRecipe, UNITS } from '@/lib/recipe';
 import { planProblems } from '@/lib/planProblems';
 import { uploadFile } from '@/services/crudService';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -505,7 +506,12 @@ const DietComponent: React.FC = () => {
 
     // ── Delete plan ───────────────────────────────────────────────────────────
     const handleDelete = async (id: string) => {
-        if (!window.confirm('Are you sure you want to delete this diet plan?')) return;
+        const yes = await confirmDialog({
+            title: 'Delete this diet plan?',
+            description: 'This cannot be undone.',
+            action: 'Delete',
+        });
+        if (!yes) return;
         try {
             await api.delete(`/diet-plans/${id}`);
             showToast('Diet plan deleted.');
@@ -548,7 +554,13 @@ const DietComponent: React.FC = () => {
                 setActiveTab('meals');
                 return;
             }
-            if (!window.confirm(`${message}\n\nSave anyway?`)) return;
+            const yes = await confirmDialog({
+                title: 'Save anyway?',
+                description: message,
+                action: 'Save anyway',
+                safe: true,
+            });
+            if (!yes) return;
         }
 
         setSaving(true);

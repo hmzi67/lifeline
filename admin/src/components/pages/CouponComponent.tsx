@@ -3,6 +3,7 @@ import { Ticket, Calendar, Users, ToggleLeft, ToggleRight, Stethoscope } from 'l
 import { CrudTable, type Column } from '@/components/shared/CrudTable';
 import { FormModal, type FormField } from '@/components/shared/FormModal';
 import { CrudService, handleApiError } from '@/services/crudService';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -101,7 +102,12 @@ const CouponComponent: React.FC = () => {
     };
 
     const handleDelete = async (coupon: CouponCode) => {
-        if (!window.confirm(`Delete coupon "${coupon.code}"? This cannot be undone.`)) return;
+        const yes = await confirmDialog({
+            title: 'Delete this coupon?',
+            description: `"${coupon.code}" will be deleted. This cannot be undone.`,
+            action: 'Delete',
+        });
+        if (!yes) return;
         try {
             await couponService.delete(coupon.id);
             fetchCoupons();

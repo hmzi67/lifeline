@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import api from '@/lib/axios';
 import { uploadFile } from '@/services/crudService';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -342,7 +343,12 @@ const ExercisePlanComponent: React.FC = () => {
     };
 
     const handleDelete = async (plan: ExercisePlanApi) => {
-        if (!window.confirm(`Delete "${plan.name}"?`)) return;
+        const yes = await confirmDialog({
+            title: 'Delete this exercise plan?',
+            description: `"${plan.name}" will be deleted. This cannot be undone.`,
+            action: 'Delete',
+        });
+        if (!yes) return;
         try {
             await api.delete(`/exercise-plans/${plan.id}`);
             showToast('Exercise plan deleted.');

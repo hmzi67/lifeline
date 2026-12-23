@@ -12,6 +12,7 @@ import {
 import type { NavigationItem } from '@/types';
 import { useAuthStore } from '@/store/useAuthStore';
 import { navigationItems } from '@/components/constants';
+import { confirmLeave } from '@/hooks/useUnsavedChanges';
 
 // Logout Button Component
 const LogoutButton: React.FC<{ sidebarOpen: boolean }> = ({ sidebarOpen }) => {
@@ -20,7 +21,7 @@ const LogoutButton: React.FC<{ sidebarOpen: boolean }> = ({ sidebarOpen }) => {
 
     return (
         <button
-            onClick={() => logout()}
+            onClick={async () => (await confirmLeave()) && logout()}
             disabled={loading}
             className={`w-full flex items-center gap-3 px-4 py-3 text-gray-600 
                        hover:bg-red-50 hover:text-red-600 rounded-xl 

@@ -53,7 +53,7 @@ const OWN_SCHEMA = [
   'updateReferralCode', 'createPricingPlan', 'updatePricingPlan', 'createSubscriptionPayment',
   'updateSubscriptionPayment', 'createSubscription', 'confirmSubscriptionPayment', 'createOrUpdateQuestionnaire',
   'updateOnboardingProgress', 'createFoodLog', 'createMeditationLog', 'recordIntake', 'saveDietPlanSchedule',
-  'saveExercisePlanSchedule',
+  'saveExercisePlanSchedule', 'applyToJob',
   // questionnaireController: each per-field update parses the body with its field schema.
   'updateHeightData', 'updateWeightData', 'updateGender', 'updateGoal', 'updateDietType', 'updateIsDiabetic',
   'updateAllergenFood', 'updateFitnessLevel', 'updateTypicalDayType', 'updatePhysicalLimitations',

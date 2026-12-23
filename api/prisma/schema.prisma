@@ -1400,3 +1400,65 @@ model EventCertificate {
   @@index([userId])
   @@map("event_certificates")
 }
+
+/// A job opening on the public careers page (admin-managed). `formFields` is that job's own
+/// application form (validators/careerSchemas.ts); name and email are always asked.
+model JobPosting {
+  id             String           @id @default(uuid())
+  title          String           @db.VarChar(150)
+  slug           String           @unique @db.VarChar(180)
+  department     String?          @db.VarChar(100)
+  location       String           @db.VarChar(150)
+  employmentType String           @map("employment_type") @db.VarChar(20)
+  summary        String           @db.VarChar(300)
+  /// Markdown.
+  description    String           @db.Text
+  /// draft | published | closed
+  status         String           @default("draft") @db.VarChar(20)
+  closesAt       DateTime?        @map("closes_at")
+  /// required | optional | hidden
+  resumeMode     String           @default("required") @map("resume_mode") @db.VarChar(20)
+  formFields     Json             @default("[]") @map("form_fields")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  applications   JobApplication[]
+
+  @@index([status, createdAt])
+  @@map("job_postings")
+}
+
+/// One application per email per job.
+model JobApplication {
+  id        String             @id @default(uuid())
+  jobId     String             @map("job_id")
+  fullName  String             @map("full_name") @db.VarChar(150)
+  /// Lowercased.
+  email     String             @db.VarChar(255)
+  phone     String?            @db.VarChar(40)
+  /// [{ id, label, type, value }]: the question as it was asked, so later form edits keep it readable.
+  answers   Json               @default("[]")
+  /// new | reviewing | shortlisted | rejected | hired
+  status    String             @default("new") @db.VarChar(20)
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+  job       JobPosting         @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  resume    ApplicationResume?
+
+  @@unique([jobId, email])
+  @@index([jobId, createdAt])
+  @@map("job_applications")
+}
+
+/// The CV itself. In the database, not /uploads: it is private, and it is saved and deleted with
+/// its application. Its own table so listing applications never loads file bytes.
+/// shortcut: files (max 5 MB) in Postgres, move to object storage once CVs reach several GB.
+model ApplicationResume {
+  applicationId String         @id @map("application_id")
+  fileName      String         @map("file_name") @db.VarChar(255)
+  mimeType      String         @map("mime_type") @db.VarChar(100)
+  size          Int
+  data          Bytes
+  application   JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@map("application_resumes")
+}

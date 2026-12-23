@@ -78,6 +78,8 @@ import adminDashboardRoutes from './routes/adminDashboardRoutes.js';
 import adminNotificationRoutes from './routes/adminNotificationRoutes.js';
 import adminAiGeneratorRoutes from './routes/adminAiGeneratorRoutes.js';
 import certificateEventRoutes from './routes/certificateEventRoutes.js';
+import adminCareerRoutes from './routes/adminCareerRoutes.js';
+import careerRoutes from './routes/careerRoutes.js';
 import userRoute from './routes/userRoutes.js';
 import userWaterGoalRoutes from './routes/userWaterGoalRoutes.js';
 import waterIntakeRoutes from './routes/waterIntakeRoutes.js';
@@ -156,6 +158,10 @@ app.use('/api/admin/dashboard', adminDashboardRoutes);
 app.use('/api/admin/notifications', adminNotificationRoutes);
 app.use('/api/admin/ai-generator', adminAiGeneratorRoutes);
 app.use('/api/admin/certificate-events', certificateEventRoutes);
+app.use('/api/admin/careers', adminCareerRoutes);
+
+// Public careers page
+app.use('/api/careers', careerRoutes);
 
 // media upload route
 app.use('/api/uploads', uploadRoutes);

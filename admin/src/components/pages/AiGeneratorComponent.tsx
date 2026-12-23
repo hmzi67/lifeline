@@ -37,6 +37,7 @@ import {
 import AiPlanPreview from './AiPlanPreview';
 import { calorieWarnings, usualCaloriesHint } from '@/lib/planCalories';
 import { levelChipText, planCostText, suitsCaloriesText } from '@/lib/planCoverage';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 // ─── Labels ───────────────────────────────────────────────────────────────────
 
@@ -862,6 +863,14 @@ const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchI
         }
     };
 
+    const askToRaiseLimit = (err: unknown, then: string) =>
+        confirmDialog({
+            title: 'Raise the limit by $1?',
+            description: `${handleApiError(err)} Raise the limit by $1 and ${then}?`,
+            action: 'Raise by $1',
+            safe: true,
+        });
+
     const publish = async (planIds?: string[]) => {
         const count = planIds?.length ?? drafts.length;
         // Plans the coach review flagged, or whose job failed, deserve a second look before going live.
@@ -887,7 +896,13 @@ const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchI
                   })
                 : [];
         const suitsText = suits.length ? `\n\n${suits.join('\n')}` : '';
-        if (!window.confirm(`Publish ${count} plan${count === 1 ? '' : 's'}? Users will see ${count === 1 ? 'it' : 'them'} in the app.${warning}${suitsText}${pictureWarning}`)) return;
+        const yes = await confirmDialog({
+            title: `Publish ${count} plan${count === 1 ? '' : 's'}?`,
+            description: `Users will see ${count === 1 ? 'it' : 'them'} in the app.${warning}${suitsText}${pictureWarning}`,
+            action: 'Publish',
+            safe: true,
+        });
+        if (!yes) return;
         run(async () => {
             const result = await aiGeneratorService.publish(batchId, planIds);
             const extras = [
@@ -898,28 +913,36 @@ const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchI
         });
     };
 
-    const discard = (planIds?: string[]) => {
+    const discard = async (planIds?: string[]) => {
         const count = planIds?.length ?? drafts.length;
-        if (!window.confirm(`Delete ${count} draft plan${count === 1 ? '' : 's'}? This cannot be undone.`)) return;
+        const yes = await confirmDialog({
+            title: `Delete ${count} draft plan${count === 1 ? '' : 's'}?`,
+            description: 'This cannot be undone.',
+            action: 'Delete',
+        });
+        if (!yes) return;
         run(async () => {
             await aiGeneratorService.discard(batchId, planIds);
             return `Deleted ${count} draft${count === 1 ? '' : 's'}.`;
         });
     };
 
-    const retry = (job: GenerationJob) => {
+    const retry = async (job: GenerationJob) => {
         const hasDraft = !!job.resultPlanId && planById.get(job.resultPlanId)?.status === 'draft';
-        const question = hasDraft
-            ? 'Make this plan again with the same settings? Its current draft will be replaced by the new one.'
-            : 'Make this plan again with the same settings?';
-        if (!window.confirm(question)) return;
+        const yes = await confirmDialog({
+            title: 'Make this plan again?',
+            description: `The same settings are used.${hasDraft ? ' Its current draft will be replaced by the new one.' : ''}`,
+            action: 'Make again',
+            safe: !hasDraft,
+        });
+        if (!yes) return;
         run(async () => {
             try {
                 await aiGeneratorService.retryJob(batchId, job.id);
             } catch (err: any) {
                 // The batch has used its spending limit: offer to raise it by $1 for this retry.
                 if (err?.response?.data?.code !== 'COST_CAP') throw err;
-                if (!window.confirm(`${handleApiError(err)} Raise the limit by $1 and make the plan again?`)) return 'Nothing changed.';
+                if (!(await askToRaiseLimit(err, 'make the plan again'))) return 'Nothing changed.';
                 await aiGeneratorService.retryJob(batchId, job.id, 1);
             }
             return 'The plan is being made again. This page updates by itself.';
@@ -934,7 +957,7 @@ const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchI
                 await aiGeneratorService.reviseJob(batchId, job.id, ideas);
             } catch (err: any) {
                 if (err?.response?.data?.code !== 'COST_CAP') throw err;
-                if (!window.confirm(`${handleApiError(err)} Raise the limit by $1 and make the new version?`)) return 'Nothing changed.';
+                if (!(await askToRaiseLimit(err, 'make the new version'))) return 'Nothing changed.';
                 await aiGeneratorService.reviseJob(batchId, job.id, ideas, 1);
             }
             queued = true;
@@ -943,8 +966,13 @@ const BatchDetail: React.FC<{ batchId: string; onBack: () => void }> = ({ batchI
         return queued;
     };
 
-    const cancel = () => {
-        if (!window.confirm('Stop this batch? Plans not started yet are cancelled; a plan being made now still finishes.')) return;
+    const cancel = async () => {
+        const yes = await confirmDialog({
+            title: 'Stop this batch?',
+            description: 'Plans not started yet are cancelled. A plan being made now still finishes.',
+            action: 'Stop batch',
+        });
+        if (!yes) return;
         run(async () => {
             const result = await aiGeneratorService.cancel(batchId);
             return `Cancelled ${result.cancelledJobs} plan${result.cancelledJobs === 1 ? '' : 's'}${result.stillRunning ? '; one is still finishing' : ''}.`;

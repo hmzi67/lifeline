@@ -6,6 +6,7 @@ import api from '@/lib/axios';
 import MeditationEditor from './MeditationEditor';
 import { AudioPlayButton } from '@/components/shared/AudioPlayButton';
 import { useBulkOpenRequest } from '@/store/useBulkUploadStore';
+import { confirmDialog } from '@/lib/confirmDialog';
 
 interface Meditation {
     id: string;
@@ -68,9 +69,12 @@ const MeditationComponent: React.FC = () => {
     };
 
     const handleDelete = async (id: string) => {
-        if (!window.confirm('Are you sure you want to delete this meditation?')) {
-            return;
-        }
+        const yes = await confirmDialog({
+            title: 'Delete this meditation?',
+            description: 'This cannot be undone.',
+            action: 'Delete',
+        });
+        if (!yes) return;
 
         try {
             await api.delete(`/meditations/${id}`);

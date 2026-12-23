@@ -32,6 +32,7 @@ import {
 import { Button } from "@/components/ui/button";
 import api from "@/lib/axios";
 import { handleApiError, uploadFile } from "@/services/crudService";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 // ---------- Utility helpers ----------
 const slugify = (str: string) =>
@@ -248,13 +249,13 @@ export default function BlogEditor() {
     URL.revokeObjectURL(url);
   };
 
-  const clearAll = useCallback(() => {
-    if (
-      !confirm(
-        "Clear the editor? This will remove the current draft from localStorage.",
-      )
-    )
-      return;
+  const clearAll = useCallback(async () => {
+    const yes = await confirmDialog({
+      title: "Clear the editor?",
+      description: "The draft saved in this browser will be removed. This cannot be undone.",
+      action: "Clear",
+    });
+    if (!yes) return;
     setPost({
       title: "",
       slug: "",

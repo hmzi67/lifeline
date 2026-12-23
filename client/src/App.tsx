@@ -23,6 +23,8 @@ const Analytics = lazy(() => import('./pages/fitness/Analytics'));
 const Pricing = lazy(() => import('./pages/marketing/Pricing'));
 const Affiliate = lazy(() => import('./pages/marketing/Affiliate'));
 const Contact = lazy(() => import('./pages/marketing/Contact'));
+const Careers = lazy(() => import('./pages/marketing/Careers'));
+const CareerDetail = lazy(() => import('./pages/marketing/CareerDetail'));
 const Checkout = lazy(() => import('@/pages/marketing/Checkout'));
 // Lazy so Stripe.js loads only on the plan page, not on every page of the site.
 const Plan = lazy(() => import('./pages/marketing/Plan'));
@@ -61,6 +63,8 @@ function App() {
               <Route path="/pricing" element={<Pricing />} />
               <Route path="/affiliate" element={<Affiliate />} />
               <Route path="/contact" element={<Contact />} />
+              <Route path="/careers" element={<Careers />} />
+              <Route path="/careers/:slug" element={<CareerDetail />} />
               <Route path="/questions" element={<Questions />} />
               <Route path="/error" element={<Error type="error4" />} />
               <Route path="/privacy" element={<PrivacyPolicy />} />

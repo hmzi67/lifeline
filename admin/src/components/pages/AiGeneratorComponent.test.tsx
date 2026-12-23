@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AiGeneratorComponent from './AiGeneratorComponent';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 
 // vi.mock is hoisted above the imports, so the page gets this service.
 const { aiGeneratorService } = vi.hoisted(() => ({
@@ -176,7 +177,7 @@ describe('AI Generator publishing', () => {
     aiGeneratorService.listBatches.mockResolvedValue([batch]);
     aiGeneratorService.getBatch.mockResolvedValue(batch);
     aiGeneratorService.publish.mockResolvedValue({ plans: 2, exercises: 0 });
-    render(<AiGeneratorComponent />);
+    render(<><AiGeneratorComponent /><ConfirmDialog /></>);
     fireEvent.click(await screen.findByRole('button', { name: /Lose weight/ }));
     return screen.findByRole('button', { name: /Publish all drafts/ });
   };
@@ -191,12 +192,10 @@ describe('AI Generator publishing', () => {
       image: 'http://x/uploads/image/c1.jpg',
       days: [{ dayNumber: 1, meals: [meal('m1', 'Daal chawal', null), meal('m2', 'Aloo paratha', 'http://x/uploads/image/p.jpg')] }],
     });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-
     fireEvent.click(await openBatch());
 
-    await waitFor(() => expect(confirm).toHaveBeenCalled());
-    const question = confirm.mock.calls[0][0] as string;
+    const dialog = await screen.findByRole('alertdialog');
+    const question = dialog.textContent ?? '';
     expect(question).toMatch(/Publish 2 plans\?/);
     expect(question).toContain('These still have no picture, so the app shows an empty space instead:\n• “Desi Light”: Daal chawal');
     expect(question).not.toContain('Aloo paratha');
@@ -205,8 +204,9 @@ describe('AI Generator publishing', () => {
     expect(question).not.toContain('Lentil Week');
     // Only the plan that had missing pictures is looked at again.
     expect(aiGeneratorService.planPreview).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(aiGeneratorService.publish).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 
   it('says nothing about pictures once they have all been added', async () => {
@@ -218,13 +218,11 @@ describe('AI Generator publishing', () => {
       image: 'http://x/uploads/image/c1.jpg',
       days: [{ dayNumber: 1, meals: [meal('m1', 'Daal chawal', 'http://x/uploads/image/d.jpg')] }],
     });
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-
     fireEvent.click(await openBatch());
+    expect((await screen.findByRole('alertdialog')).textContent).not.toMatch(/no picture/);
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
 
     await waitFor(() => expect(aiGeneratorService.publish).toHaveBeenCalledWith('batch-1', undefined));
-    expect(confirm.mock.calls[0][0]).not.toMatch(/no picture/);
-    confirm.mockRestore();
   });
 });
 

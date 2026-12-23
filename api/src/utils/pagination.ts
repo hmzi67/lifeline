@@ -14,7 +14,7 @@ export const pageSize = (value: unknown, fallback = MAX_PAGE_SIZE) =>
 export const cursorArgs = (query: object) => {
   const { limit, cursor: rawCursor } = query as PageQuery;
   const take = pageSize(limit);
-  const cursor = typeof rawCursor === 'string' && rawCursor ? rawCursor : undefined;
+  const cursor = typeof rawCursor === 'string' && rawCursor && !rawCursor.includes('\0') ? rawCursor : undefined;
   return { take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) };
 };
 

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import BulkMediaUpload from './BulkMediaUpload';
+import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { useBulkUploadStore } from '@/store/useBulkUploadStore';
 import { BulkUploadProgressCard } from '@/components/shared/BulkUploadProgressCard';
 
@@ -229,19 +230,20 @@ describe('BulkMediaUpload: choosing, duplicates and leaving the page', () => {
             { id: 'c4', title: 'Moon Harbour' },
         ], total: 4 } });
         api.delete.mockResolvedValue({ data: { success: true } });
-        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-        render(<BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} />);
+        render(<><BulkMediaUpload kind="sleep-story" onDone={vi.fn()} readDuration={async () => null} /><ConfirmDialog /></>);
 
         const notice = within(await screen.findByTestId('bulk-duplicates'));
         expect(notice.getByText(/Ocean Lanterns ×3/)).toBeTruthy();
         api.get.mockResolvedValue({ data: { data: [{ id: 'c1', title: 'Ocean Lanterns' }, { id: 'c4', title: 'Moon Harbour' }], total: 2 } });
         fireEvent.click(notice.getByRole('button', { name: /Remove 2 extra copies/ }));
+        const dialog = within(await screen.findByRole('alertdialog'));
+        expect(dialog.getByText(/Ocean Lanterns \(3\)/)).toBeTruthy();
+        expect(api.delete).not.toHaveBeenCalled();
+        fireEvent.click(dialog.getByRole('button', { name: 'Delete' }));
 
         await waitFor(() => expect(screen.getByTestId('bulk-clean-result').textContent).toBe('Removed 2 extra copies.'));
-        expect(confirm).toHaveBeenCalled();
         expect(api.delete.mock.calls.map(([url]: [string]) => url)).toEqual(['/sleep-stories/c3', '/sleep-stories/c2']);
         expect(screen.queryByRole('button', { name: /extra cop/ })).toBeNull();
-        confirm.mockRestore();
     });
 
     it('updates instead of adding when the item appeared since the preview', async () => {
