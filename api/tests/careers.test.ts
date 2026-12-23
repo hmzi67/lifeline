@@ -173,6 +173,9 @@ describe('applying', () => {
     ['number', '-1'],
     ['short_text', '???'],
     ['short_text', 'aaaaaa'],
+    ['short_text', '<script>alert(1)</script>'],
+    ['short_text', 'see www.spam.example'],
+    ['long_text', 'Hello <img src=x onerror=alert(1)>'],
     ['url', 'http://localhost/cv'],
     ['url', 'https://me:pw@example.com'],
     ['date', '0001-01-01'],
@@ -497,6 +500,19 @@ describe('admin', () => {
 
     expect((await admin('GET', '/applications/export?status=nope')).status).toBe(400);
     expect((await admin('GET', '/applications/export?jobId=%00')).status).toBe(400);
+  });
+
+  it('takes long option lists, up to 500', async () => {
+    const save = (count: number) =>
+      admin('POST', '/jobs', { ...input, formFields: [field('uni', 'select', { options: Array.from({ length: count }, (_, i) => `University ${i}`) })] });
+    expect((await save(500)).status).toBe(201);
+    expect((await save(501)).status).toBe(400);
+  });
+
+  it('keeps plain text that only looks like code, and drops hidden characters', async () => {
+    job.formFields = [field('why', 'long_text')];
+    expect((await apply({ answers: { why: 'I <3 health, 5 < 6, see https://me.example\u0007 \u202eabc' } })).status).toBe(201);
+    expect(created().answers[0].value).toBe('I <3 health, 5 < 6, see https://me.example abc');
   });
 
   it('refuses number limits the wrong way round', async () => {

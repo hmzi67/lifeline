@@ -109,7 +109,7 @@ export const jobProblems = (job: JobInput): string[] => {
         if (type === 'number' && max !== undefined && min > max) problems.push(`${name}: the highest number must not be below the lowest (${min}).`);
         if (!hasOptions(type)) return;
         if (options.length < 2) problems.push(`${name} needs at least 2 options.`);
-        if (options.length > 50) problems.push(`${name} can have at most 50 options.`);
+        if (options.length > 500) problems.push(`${name} can have at most 500 options.`);
         if (new Set(options).size !== options.length) problems.push(`${name} has the same option twice.`);
         if (options.some((option) => option.length > 150)) problems.push(`${name}: an option can be at most 150 characters.`);
     });

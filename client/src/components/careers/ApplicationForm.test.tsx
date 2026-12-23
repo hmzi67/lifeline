@@ -111,6 +111,9 @@ describe('ApplicationForm', () => {
     [/^Years/, '-1', 'Please enter a number from 0 to 50.'],
     [/^Short/, 'aaaaaa', 'Please write a real answer.'],
     [/^Short/, '???', 'Please write a real answer.'],
+    [/^Short/, '<script>alert(1)</script>', 'Please use plain text only, without HTML code.'],
+    [/^Short/, 'www.spam.example', 'Links are not allowed here.'],
+    [/^Long/, '<b>hi</b>', 'Please use plain text only, without HTML code.'],
   ])('refuses made-up details: %s %s', (label, value, message) => {
     setup();
     fillAll();
