@@ -8,8 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu';
-import {X, User, LogOut} from 'lucide-react';
-import menu from "../../assets/images/comming-soon/menu.png";
+import {Menu, X, User, LogOut} from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 
 export default function Header() {
@@ -45,6 +44,7 @@ export default function Header() {
     { name: 'Pricing', href: '/pricing' },
     { name: 'Blogs', href: '/blog' },
     { name: 'Affiliate Program', href: '/affiliate' },
+    { name: 'Careers', href: '/careers' },
   ];
 
   const isActive = (href: string) => {
@@ -68,13 +68,6 @@ export default function Header() {
       return `${baseClasses} text-gray-200 hover:text-white ${activeClasses}`;
     }
     return `${baseClasses} text-gray-600 ${activeClasses}`;
-  };
-
-  const getMobileButtonClasses = () => {
-    if (shouldBeTransparent && !isVisible) {
-      return "lg:hidden text-gray-200 p-2";
-    }
-    return "lg:hidden text-gray-600 p-2";
   };
 
   return (
@@ -156,11 +149,13 @@ export default function Header() {
 
             {/* Mobile Menu Button */}
             <button
-                className={getMobileButtonClasses()}
+                type="button"
+                className="lg:hidden flex h-11 w-11 items-center justify-center rounded-full bg-primary-700 text-white shadow-md hover:bg-primary-800 transition-colors duration-200"
                 onClick={() => setIsMenuOpen(!isMenuOpen)}
+                aria-label="Open menu"
+                aria-expanded={isMenuOpen}
             >
-              <img src={menu} alt="menu icon"
-                   className='w-9 h-9' />
+              <Menu className="w-6 h-6" strokeWidth={2.5} />
             </button>
           </div>
 
@@ -178,8 +173,10 @@ export default function Header() {
                   <img src="/logo.webp" alt="Lifeline Logo" width={110} height={70} className="w-12 h-12 object-contain" />
                 </Link>
                 <button
+                    type="button"
                     className="text-gray-600 p-2 hover:bg-gray-100 rounded-full transition-colors duration-200"
                     onClick={() => setIsMenuOpen(false)}
+                    aria-label="Close menu"
                 >
                   <X className="w-5 h-5" />
                 </button>
