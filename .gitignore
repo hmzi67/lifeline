@@ -10,3 +10,27 @@ api/.env
 
 SubscriptionKey_T63K97P5RH.p8
 docker-compose.yml
+
+# Local tools, notes and generated files
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.claude/
+.cursor/
+.kiro/
+.vscode/
+.netlify/
+.DS_Store
+*.tsbuildinfo
+*.docx
+*.log
+*.bak
+*.bak-*
+*.save
+
+# Keys and database dumps: never commit
+*.p8
+*.pem
+*.dump
+.env.*
+!.env.example
