@@ -18,6 +18,8 @@ export interface JobQuestion {
     /** Number questions only. Without a `min` the lowest answer is 0. */
     min?: number;
     max?: number;
+    /** Asked only when the earlier question `id` was answered with `value`. */
+    showIf?: { id: string; value: string };
 }
 
 export interface JobInput {
@@ -96,9 +98,10 @@ export const careerService = {
     updateApplication: async (id: string, status: ApplicationStatus) =>
         (await api.put<ApiResponse<JobApplication>>(`/admin/careers/applications/${id}`, { status })).data.data,
     removeApplication: (id: string) => api.delete(`/admin/careers/applications/${id}`),
-    resume: async (id: string): Promise<Blob> => {
+    /** `onProgress` gets the bytes received so far. */
+    resume: async (id: string, onProgress: (loaded: number) => void): Promise<Blob> => {
         try {
-            return (await api.get<Blob>(`/admin/careers/applications/${id}/resume`, { responseType: 'blob' })).data;
+            return (await api.get<Blob>(`/admin/careers/applications/${id}/resume`, { responseType: 'blob', onDownloadProgress: ({ loaded }) => onProgress(loaded) })).data;
         } catch (err) {
             throw await readBlobError(err);
         }

@@ -43,6 +43,10 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
 
 export const hasOptions = (type: QuestionType) => type === 'select' || type === 'multi_select';
 
+/** The answers another question can wait for; none for the types that cannot be waited on. */
+export const conditionValues = ({ type, options = [] }: JobQuestion): string[] =>
+    type === 'yes_no' ? ['yes', 'no'] : type === 'select' ? options.map((option) => option.trim()).filter(Boolean) : [];
+
 /** What the editor holds: text as typed, and the closing day instead of an instant. */
 export interface JobForm extends Omit<JobInput, 'department' | 'closesAt'> {
     department: string;
@@ -62,7 +66,7 @@ export const toForm = (job: Job | null): JobForm => ({
     formFields: job?.formFields ?? [],
 });
 
-const toQuestion = ({ id, label, type, required, helpText, options, min, max }: JobQuestion): JobQuestion => ({
+const toQuestion = ({ id, label, type, required, helpText, options, min, max, showIf }: JobQuestion): JobQuestion => ({
     id,
     label: label.trim(),
     type,
@@ -71,6 +75,7 @@ const toQuestion = ({ id, label, type, required, helpText, options, min, max }: 
     ...(hasOptions(type) && { options: (options ?? []).map((option) => option.trim()).filter(Boolean) }),
     ...(type === 'number' && min !== undefined && { min }),
     ...(type === 'number' && max !== undefined && { max }),
+    ...(showIf && { showIf }),
 });
 
 /** The request body. The job stays open until the end of the closing day in Pakistan. */
@@ -102,11 +107,15 @@ export const jobProblems = (job: JobInput): string[] => {
     text('Description', job.description, 20000);
     if (job.formFields.length > MAX_QUESTIONS) problems.push(`A form can have at most ${MAX_QUESTIONS} questions.`);
 
-    job.formFields.forEach(({ label, type, helpText, options = [], min = 0, max }, index) => {
+    job.formFields.forEach(({ label, type, helpText, options = [], min = 0, max, showIf }, index) => {
         const name = `Question ${index + 1}`;
         text(`${name}: the question text`, label, 200);
         text(`${name}: the help text`, helpText, 300, false);
         if (type === 'number' && max !== undefined && min > max) problems.push(`${name}: the highest number must not be below the lowest (${min}).`);
+        const parent = showIf && job.formFields.slice(0, index).find(({ id }) => id === showIf.id);
+        if (showIf && !(parent && conditionValues(parent).includes(showIf.value))) {
+            problems.push(`${name}: "Show only when" needs an answer of a question above it. Pick it again, or choose "Always".`);
+        }
         if (!hasOptions(type)) return;
         if (options.length < 2) problems.push(`${name} needs at least 2 options.`);
         if (options.length > 500) problems.push(`${name} can have at most 500 options.`);

@@ -50,6 +50,16 @@ const answerError = (field: FormField, value: Answer): string | undefined => {
   return undefined;
 };
 
+/** The questions to ask, given the answers so far. One that hangs on a hidden question is hidden too. */
+const visibleFields = (fields: FormField[], form: FormData): FormField[] => {
+  const visible: FormField[] = [];
+  for (const field of fields) {
+    const { showIf } = field;
+    if (!showIf || (visible.some(({ id }) => id === showIf.id) && form.get(`answers.${showIf.id}`) === showIf.value)) visible.push(field);
+  }
+  return visible;
+};
+
 const resumeError = (file: File | undefined, required: boolean): string | undefined => {
   if (!file) return required ? 'Please attach your CV.' : undefined;
   if (!/\.(pdf|docx?)$/i.test(file.name)) return 'Your CV must be a PDF, DOC or DOCX file.';
@@ -149,13 +159,14 @@ export const ApplicationForm = ({ job }: { job: Job }) => {
   const [formError, setFormError] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [questions, setQuestions] = useState(() => visibleFields(job.formFields, new FormData()));
   const formRef = useRef<HTMLFormElement>(null);
   const successRef = useRef<HTMLDivElement>(null);
 
   const showResume = job.resumeMode !== 'hidden';
   const fieldNames = [
     'fullName', 'email', 'phone',
-    ...job.formFields.map(field => `answers.${field.id}`),
+    ...questions.map(field => `answers.${field.id}`),
     ...(showResume ? ['resume'] : []),
     'confirmed',
   ];
@@ -190,7 +201,7 @@ export const ApplicationForm = ({ job }: { job: Job }) => {
     if (badPhone) next.phone = badPhone;
 
     const answers: Record<string, Answer> = {};
-    for (const field of job.formFields) {
+    for (const field of questions) {
       const name = `answers.${field.id}`;
       const value = field.type === 'multi_select' ? form.getAll(name).map(String) : text(name);
       const error = answerError(field, value);
@@ -267,6 +278,9 @@ export const ApplicationForm = ({ job }: { job: Job }) => {
       onChange={e => {
         const { name } = e.target as unknown as HTMLInputElement;
         if (errors[name]) setErrors({ ...errors, [name]: '' });
+        if (job.formFields.some(({ showIf }) => showIf && name === `answers.${showIf.id}`)) {
+          setQuestions(visibleFields(job.formFields, new FormData(e.currentTarget)));
+        }
       }}
       className="relative space-y-6"
     >
@@ -286,7 +300,7 @@ export const ApplicationForm = ({ job }: { job: Job }) => {
         </Field>
       </div>
 
-      {job.formFields.map(field => (
+      {questions.map(field => (
         <Question key={field.id} field={field} error={errors[`answers.${field.id}`]} />
       ))}
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { MAX_QUESTIONS, QUESTION_TYPE_LABELS, hasOptions } from '@/lib/careerForm';
+import { MAX_QUESTIONS, QUESTION_TYPE_LABELS, conditionValues, hasOptions } from '@/lib/careerForm';
 import type { JobQuestion, QuestionType } from '@/services/careerService';
 
 export const FIELD_CLASS =
@@ -22,6 +22,41 @@ const newQuestion = (): JobQuestion => ({
     type: 'short_text',
     required: false,
 });
+
+const Condition: React.FC<{ question: JobQuestion; earlier: JobQuestion[]; onChange: (showIf: JobQuestion['showIf']) => void }> = ({ question: { showIf }, earlier, onChange }) => {
+    const parents = earlier.filter((question) => conditionValues(question).length > 0);
+    if (!parents.length && !showIf) return null;
+    const parent = parents.find(({ id }) => id === showIf?.id);
+    const values = parent ? conditionValues(parent) : [];
+    return (
+        <div className="grid gap-3 sm:grid-cols-2">
+            <label className={LABEL_CLASS}>
+                Show only when
+                <select
+                    value={showIf?.id ?? ''}
+                    onChange={(e) => {
+                        const next = parents.find(({ id }) => id === e.target.value);
+                        onChange(next && { id: next.id, value: conditionValues(next)[0] });
+                    }}
+                    className={FIELD_CLASS}
+                >
+                    <option value="">Always</option>
+                    {showIf && !parent && <option value={showIf.id}>(question no longer above)</option>}
+                    {parents.map(({ id, label }) => <option key={id} value={id}>{label || '(no text yet)'}</option>)}
+                </select>
+            </label>
+            {showIf && parent && (
+                <label className={LABEL_CLASS}>
+                    is answered with
+                    <select value={showIf.value} onChange={(e) => onChange({ id: parent.id, value: e.target.value })} className={FIELD_CLASS}>
+                        {!values.includes(showIf.value) && <option value={showIf.value}>(answer no longer there)</option>}
+                        {values.map((value) => <option key={value} value={value}>{parent.type === 'yes_no' ? { yes: 'Yes', no: 'No' }[value] : value}</option>)}
+                    </select>
+                </label>
+            )}
+        </div>
+    );
+};
 
 export const CareerFormBuilder: React.FC<{ questions: JobQuestion[]; onChange: (questions: JobQuestion[]) => void }> = ({ questions, onChange }) => {
     const update = (index: number, changes: Partial<JobQuestion>) =>
@@ -108,6 +143,7 @@ export const CareerFormBuilder: React.FC<{ questions: JobQuestion[]; onChange: (
                             Help text (optional)
                             <input type="text" value={question.helpText ?? ''} onChange={(e) => update(index, { helpText: e.target.value })} className={FIELD_CLASS} />
                         </label>
+                        <Condition question={question} earlier={questions.slice(0, index)} onChange={(showIf) => update(index, { showIf })} />
                         <label className="inline-flex items-center gap-2 text-sm text-gray-700">
                             <input type="checkbox" checked={question.required} onChange={(e) => update(index, { required: e.target.checked })} />
                             Required

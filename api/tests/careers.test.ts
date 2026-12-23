@@ -502,6 +502,31 @@ describe('admin', () => {
     expect((await admin('GET', '/applications/export?jobId=%00')).status).toBe(400);
   });
 
+  it('asks a question only when the one it hangs on has the right answer', async () => {
+    job.formFields = [
+      field('student', 'yes_no', { required: true }),
+      field('uni', 'select', { required: true, options: ['NUST', 'Other'], showIf: { id: 'student', value: 'yes' } }),
+      field('uniName', 'short_text', { required: true, showIf: { id: 'uni', value: 'Other' } }),
+    ];
+    // Answers to questions that were not asked are dropped, down the whole chain.
+    expect((await apply({ answers: { student: 'no', uni: 'Other', uniName: 'X' } })).status).toBe(201);
+    expect(created().answers.map((answer: any) => answer.id)).toEqual(['student']);
+    expect((await apply({ answers: { student: 'yes', uni: 'NUST' } })).status).toBe(201);
+    expect(errorFields((await apply({ answers: { student: 'yes' } })).body)).toEqual(['answers.uni']);
+    expect(errorFields((await apply({ answers: { student: 'yes', uni: 'Other' } })).body)).toEqual(['answers.uniName']);
+  });
+
+  it('refuses a condition on anything but an answer of an earlier question', async () => {
+    const save = (...formFields: object[]) => admin('POST', '/jobs', { ...input, formFields });
+    const student = field('student', 'yes_no');
+    const uni = (id: string, value: string) => field('uni', 'short_text', { showIf: { id, value } });
+    expect((await save(student, uni('student', 'yes'))).body.data.formFields[1].showIf).toEqual({ id: 'student', value: 'yes' });
+    expect((await save(student, uni('student', 'maybe'))).status).toBe(400);
+    expect((await save(student, uni('gone', 'yes'))).status).toBe(400);
+    expect((await save(student, uni('uni', 'yes'))).status).toBe(400);
+    expect((await save(uni('student', 'yes'), student)).status).toBe(400);
+  });
+
   it('takes long option lists, up to 500', async () => {
     const save = (count: number) =>
       admin('POST', '/jobs', { ...input, formFields: [field('uni', 'select', { options: Array.from({ length: count }, (_, i) => `University ${i}`) })] });
